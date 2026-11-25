@@ -1005,6 +1005,8 @@ class Setup(unittest.TestCase):
             "registry": [
                 {"key": "HKCU\\Software\\Microsoft\\Avalon.Graphics", "name": "DisableHWAcceleration", "type": "REG_DWORD", "data": 1},
                 {"key": "HKCU\\Software\\Wine\\AppDefaults\\msedgewebview2.exe", "name": "Version", "type": "REG_SZ", "data": "win8"},
+                *({"key": "HKCU\\Software\\Wine\\Fonts\\Replacements", "name": name, "type": "REG_SZ", "data": data}
+                  for name, data in (("Segoe UI", "Tahoma"), ("Segoe UI Semibold", "Tahoma"), ("Georgia", "Times New Roman"))),
             ],
             "environment": {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--disable-gpu"},
         })

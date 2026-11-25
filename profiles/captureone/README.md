@@ -12,4 +12,5 @@ Each setting in `profile.json` and what it fixes.
 - `wintab32=disabled`: avoids a fatal X error during the tablet scan.
 - `Avalon.Graphics\DisableHWAcceleration=1`: forces software WPF rendering because GPU rendering is black or white.
 - `msedgewebview2.exe\Version=win8`: avoids the missing GPU swap chain in the web view helper.
+- `Fonts\Replacements`, `Segoe UI` and `Segoe UI Semibold` to `Tahoma`: GE-Proton's own default maps both to Times New Roman, so interface text came out in a serif. `Georgia` to `Times New Roman`: DirectWrite does not list the runner's Georgia file, which has the same shapes.
 - `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu`: disables GPU use in the web view at launch.

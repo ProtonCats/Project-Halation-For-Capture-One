@@ -17,6 +17,24 @@
       "name": "Version",
       "type": "REG_SZ",
       "data": "win8"
+    },
+    {
+      "key": "HKCU\\Software\\Wine\\Fonts\\Replacements",
+      "name": "Segoe UI",
+      "type": "REG_SZ",
+      "data": "Tahoma"
+    },
+    {
+      "key": "HKCU\\Software\\Wine\\Fonts\\Replacements",
+      "name": "Segoe UI Semibold",
+      "type": "REG_SZ",
+      "data": "Tahoma"
+    },
+    {
+      "key": "HKCU\\Software\\Wine\\Fonts\\Replacements",
+      "name": "Georgia",
+      "type": "REG_SZ",
+      "data": "Times New Roman"
     }
   ],
   "environment": {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--disable-gpu"}
