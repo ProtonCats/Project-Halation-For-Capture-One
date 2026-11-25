@@ -40,6 +40,8 @@ How each piece of Halation works, for contributors and anyone curious. The front
 
 `repro/p15-class-race/` registers and unregisters window classes on `--makers` threads while `--lookers` threads ask for one that does not exist. A thread that makes no round for `--stall` milliseconds is stuck and fails the run; without `0013` that takes less than a second.
 
+`repro/p12-font-families/` prints, without a window, which font file WPF and which face GDI use for a family name (arguments, or a usual list). It fails when "Segoe UI" comes from the file of "Times New Roman", as GE-Proton's default font replacements make it.
+
 ## Building the runner
 
 `core/runner.py` rebuilds the Wine DLLs that `patches/` changes, for the Proton runner pinned in `core/runner/`, and puts them on top of an installed copy of that runner:
