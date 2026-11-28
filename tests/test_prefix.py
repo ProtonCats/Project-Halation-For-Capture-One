@@ -237,6 +237,7 @@ class Prefix(unittest.TestCase):
         self.command = self.enterContext(patch.object(px.subprocess, "run"))
         self.command.return_value = subprocess.CompletedProcess([], 0, stdout="", stderr="")
         self.enterContext(patch.object(px.shutil, "which", return_value="available"))
+        self.scope = self.enterContext(patch.object(px, "swap_scope", return_value=[]))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
 
@@ -304,6 +305,16 @@ class Prefix(unittest.TestCase):
         self.command.assert_not_called()
         self.assertEqual(px.run(self.args), 0)
         self.assertEqual([c.args[0][0] for c in self.command.call_args_list], ["umu-run"])
+
+    def test_run_starts_the_program_inside_the_scope_and_passes_the_switch(self):
+        self.make_ready()
+        self.scope.return_value = list(px.SCOPE)
+        self.assertEqual(px.run(self.args), 0)
+        self.assertEqual(self.command.call_args_list[-1].args[0], px.SCOPE + ["umu-run", "sample.exe", "a b"])
+        self.scope.assert_called_once_with(False)
+        self.args.swap = True
+        px.run(self.args)
+        self.assertEqual(self.scope.call_args.args, (True,))
 
     def test_watch_checks_even_a_failed_program_and_returns_change_exit(self):
         self.make_ready()
@@ -635,6 +646,38 @@ class Prefix(unittest.TestCase):
         self.assertEqual(exc.exception.code, 2)
         self.assertIn("reserved environment name", self.stderr.getvalue())
         self.assertEqual({p.name: p.read_bytes() for p in self.prefix.iterdir()}, before)
+
+
+
+class SwapScope(unittest.TestCase):
+    def setUp(self):
+        self.command = self.enterContext(patch.object(px.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)))
+        self.which = self.enterContext(patch.object(px.shutil, "which", return_value="available"))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+
+    def test_scope_when_the_users_systemd_grants_it(self):
+        self.assertEqual(px.swap_scope(False), px.SCOPE)
+        self.assertEqual(self.command.call_args.args[0], px.SCOPE + ["true"])
+        self.assertIn("MemorySwapMax=0", px.SCOPE)
+        self.assertEqual(px.SCOPE[-1], "--")
+        self.assertEqual(self.stderr.getvalue(), "")
+
+    def test_swap_allowed_asks_nothing(self):
+        self.assertEqual(px.swap_scope(True), [])
+        self.command.assert_not_called()
+        self.assertEqual(self.stderr.getvalue(), "")
+
+    def test_no_systemd_run_starts_plain_and_says_so(self):
+        self.which.return_value = None
+        self.assertEqual(px.swap_scope(False), [])
+        self.command.assert_not_called()
+        self.assertIn("systemd-run not found", self.stderr.getvalue())
+
+    def test_refused_or_failing_probe_starts_plain_and_says_so(self):
+        for effect in (subprocess.CompletedProcess([], 1), OSError("gone"), subprocess.TimeoutExpired("systemd-run", 20)):
+            self.command.side_effect = [effect] if isinstance(effect, subprocess.CompletedProcess) else effect
+            self.assertEqual(px.swap_scope(False), [])
+        self.assertEqual(self.stderr.getvalue().count("starts with swap allowed"), 3)
 
 
 if __name__ == "__main__":

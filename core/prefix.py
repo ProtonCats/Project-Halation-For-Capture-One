@@ -227,6 +227,30 @@ def create(a):
     return 0
 
 
+SCOPE = ["systemd-run", "--user", "--scope", "--collect", "--quiet", "-p", "MemorySwapMax=0", "--"]
+
+
+def swap_scope(allow_swap):
+    """The command prefix that keeps the program out of swap: a scope of the user's systemd, or nothing with a reason.
+
+    A desktop that swaps eagerly pages the program out while memory is free, and its interface then waits on the disk.
+    """
+    if allow_swap:
+        return []
+    if not shutil.which("systemd-run"):
+        reason = "systemd-run not found"
+    else:
+        try:
+            ok = subprocess.run(SCOPE + ["true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            return list(SCOPE)
+        reason = "the user's systemd gave no scope without swap"
+    print(f"run: {reason}; the program starts with swap allowed", file=sys.stderr)
+    return []
+
+
 def run(a):
     runner, prefix, stamp, name = checked_runner(a)
     if not a.program:
@@ -263,6 +287,7 @@ def run(a):
     if getattr(a, "opencl_vendors", None):
         env.setdefault("OCL_ICD_VENDORS", a.opencl_vendors)
     version = peversion.program_version(watch, program)[0] if program else None
+    scope = swap_scope(getattr(a, "swap", False))
     with tempfile.TemporaryDirectory() as tmp:
         manifest = Path(tmp) / "tree.json"
         if watch:
@@ -270,7 +295,7 @@ def run(a):
             if snap.returncode:
                 die(f"could not hash {watch}")
         try:
-            code = subprocess.run(["umu-run"] + a.program, env=env).returncode
+            code = subprocess.run(scope + ["umu-run"] + a.program, env=env).returncode
         finally:
             if watch:
                 cmp = subprocess.run([sys.executable, str(HERE / "treehash.py"), "compare", watch, str(manifest)],
@@ -303,6 +328,7 @@ def main(argv):
     ap.add_argument("--watch")
     ap.add_argument("--wined3d", action="store_true")
     ap.add_argument("--opencl-vendors", help="run: OCL_ICD_VENDORS for the run, unless already set")
+    ap.add_argument("--swap", action="store_true", help="run: let the program be swapped out (default: a scope without swap)")
     cut = argv.index("--") if "--" in argv else len(argv)
     a = ap.parse_args(argv[:cut])
     a.program = argv[cut + 1:]
