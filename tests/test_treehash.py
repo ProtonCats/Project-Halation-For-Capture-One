@@ -51,6 +51,17 @@ class TreeHashTest(unittest.TestCase):
         self.assertEqual((e["link"]["type"], e["link"]["target"]), ("link", "bin/a.dll"))
         self.assertNotIn("sha256", e["out"])
 
+    def test_every_file_gets_its_own_digest(self):
+        import hashlib
+        want = {}
+        for n in range(200):
+            data = f"file {n}".encode() * (n + 1)
+            (self.root / "bin" / f"f{n:03}.bin").write_bytes(data)
+            want[f"bin/f{n:03}.bin"] = hashlib.sha256(data).hexdigest()
+        got = {e["path"]: e.get("sha256") for e in treehash.snapshot(str(self.root))}
+        self.assertEqual({p: got.get(p) for p in want}, want)
+        self.assertEqual(sum(d is not None for d in got.values()), 202)
+
     def test_clean_tree_passes(self):
         self.assertEqual(run("compare", self.root, self.manifest), (0, []))
 

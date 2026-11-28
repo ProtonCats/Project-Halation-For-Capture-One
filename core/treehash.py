@@ -13,12 +13,23 @@ import json
 import os
 import stat
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 CHUNK = 1 << 20
+WORKERS = min(8, os.cpu_count() or 1)
 FIELDS = ("type", "mode", "size", "sha256", "target")
 
 
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(CHUNK):
+            h.update(block)
+    return h.hexdigest()
+
+
 def _entry(path, rel):
+    """One entry without a file's sha256, which snapshot() adds."""
     st = os.lstat(path)
     e = {"path": rel, "mode": stat.S_IMODE(st.st_mode)}
     if stat.S_ISLNK(st.st_mode):
@@ -26,11 +37,7 @@ def _entry(path, rel):
     elif stat.S_ISDIR(st.st_mode):
         e["type"] = "dir"
     elif stat.S_ISREG(st.st_mode):
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            while block := f.read(CHUNK):
-                h.update(block)
-        e.update(type="file", size=st.st_size, sha256=h.hexdigest())
+        e.update(type="file", size=st.st_size)
     else:
         e["type"] = "other"
     return e
@@ -54,6 +61,11 @@ def snapshot(root):
                 walk(path, rel + "/")
 
     walk(root, "")
+    files = [e for e in out if e["type"] == "file"]
+    # Reading dominates on a cold cache, and reads and hashing both release the interpreter lock.
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for e, digest in zip(files, pool.map(_sha256, [os.path.join(root, e["path"]) for e in files])):
+            e["sha256"] = digest
     return sorted(out, key=lambda e: e["path"])
 
 
