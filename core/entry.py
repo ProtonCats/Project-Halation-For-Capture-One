@@ -343,6 +343,7 @@ def run_main(argv=None):
     parser.add_argument("--data")
     parser.add_argument("--display", choices=["x11", "wayland"], default="x11")
     parser.add_argument("--renderer", choices=["default", "wined3d"], default="default")
+    parser.add_argument("--swap", action="store_true", help="let the program be swapped out")
     args = parser.parse_args(argv[:boundary])
     try:
         data = data_directory(args.data)
@@ -362,6 +363,7 @@ def run_main(argv=None):
                             "--profile", str(PROFILE), "--display", args.display,
                             *(["--opencl-vendors", str(vendors)] if vendors else []),
                             *(["--wined3d"] if args.renderer == "wined3d" else []),
+                            *(["--swap"] if args.swap else []),
                             "--", str(program), *argv[boundary + 1:]])
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"run: {exc}", file=sys.stderr)

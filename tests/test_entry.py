@@ -1061,6 +1061,20 @@ class Entry(unittest.TestCase):
         with patch.object(en, "OPENCL_HOST", host), self.assertRaisesRegex(ValueError, "symlink"):
             en.opencl_vendors(self.data)
 
+    def test_swap_switch_reaches_the_launch(self):
+        self.assertEqual(self.setup(), 0)
+        def execute(cmd, **kwargs):
+            if cmd[0] == "umu-run":
+                return subprocess.CompletedProcess(cmd, 0)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code = en.profiles.treehash.main(cmd[2:])
+            return subprocess.CompletedProcess(cmd, code, stdout=output.getvalue())
+        with patch.object(en.prefix.subprocess, "run", side_effect=execute), \
+             patch.object(en.prefix, "swap_scope", return_value=[]) as scope:
+            self.assertEqual(en.run_main(["--data", str(self.data)]), 0)
+            self.assertEqual(en.run_main(["--data", str(self.data), "--swap"]), 0)
+        self.assertEqual([c.args for c in scope.call_args_list], [(False,), (True,)])
+
     def test_display_option_reaches_the_launch_environment(self):
         self.assertEqual(self.setup(), 0)
         received = self.root / "launch-environment.json"
