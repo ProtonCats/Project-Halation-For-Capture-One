@@ -103,6 +103,11 @@ class Entry(unittest.TestCase):
     def tree(self):
         return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
+    def test_setup_reports_a_fetch_exit_message(self):
+        with patch.object(en.runner, "main", side_effect=lambda args: en.runner.die("fetch failed: unavailable")):
+            self.assertEqual(self.setup(), 2)
+        self.assertIn("setup: runner.py: fetch failed: unavailable\n", self.stderr.getvalue())
+
     def test_complete_steps_are_verified_and_skipped(self):
         self.assertEqual(self.setup(), 0, self.stderr.getvalue())
         before = self.tree()
@@ -296,11 +301,10 @@ class Entry(unittest.TestCase):
         self.real_apply()
         program.write_bytes(pe((2, 0, 0, 0)))
         before = self.tree()
-        with patch.object(en.profiles.os, "replace", side_effect=OSError(28, "No space left on device")), \
-                self.assertRaises(SystemExit) as stop:
-            self.setup()
-        self.assertIn("No space left on device", str(stop.exception.code))
-        self.assertNotIn("remove", str(stop.exception.code) + self.stderr.getvalue())
+        with patch.object(en.profiles.os, "replace", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.setup(), 2)
+        self.assertRegex(self.stderr.getvalue(), r"(?m)^setup: .*No space left on device")
+        self.assertNotIn("remove", self.stderr.getvalue())
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.setup(), 0, self.stderr.getvalue())
         self.assertIn("the app updated itself: 1.0.0.0 to 2.0.0.0", self.stdout.getvalue())
@@ -774,6 +778,12 @@ class Entry(unittest.TestCase):
             self.assertEqual((self.data / "runners/patched" / en.runner.UNIX_FILES["winex11.so"]).read_bytes(), b"another Unix patch")
             self.assertFalse((self.data / "rebuild").exists())
 
+    def test_run_reports_a_launch_exit_message(self):
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        with patch.object(en.prefix, "main", side_effect=SystemExit("prefix.py: launch failed")):
+            self.assertEqual(en.run_main(["--data", str(self.data)]), 2)
+        self.assertIn("run: prefix.py: launch failed\n", self.stderr.getvalue())
+
     def test_run_forwards_profile_program_and_extra_arguments(self):
         self.assertEqual(self.setup(), 0)
         def launch(args):
@@ -790,6 +800,9 @@ class Entry(unittest.TestCase):
             return 7
         with patch.object(en.prefix, "main", side_effect=launch):
             self.assertEqual(en.run_main(["--data", str(self.data), "--", "--open", "file with spaces"]), 7)
+        with patch.object(en.prefix, "main", side_effect=SystemExit(3)), self.assertRaises(SystemExit) as stop:
+            en.run_main(["--data", str(self.data)])
+        self.assertEqual(stop.exception.code, 3)
         program = self.data / "pfx/drive_c/Program Files/Example/bin/app.exe"
         program.unlink()
         program.symlink_to(self.installer)
