@@ -313,7 +313,9 @@ def setup_main(argv=None):
                         ["apply", "--profile", str(PROFILE), "--runner", str(live.assembled), "--prefix", str(pfx),
                          "--installer", str(installer)])])
         return 0
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
         print(f"setup: {exc}", file=sys.stderr)
         return 2
 
@@ -365,6 +367,8 @@ def run_main(argv=None):
                             *(["--wined3d"] if args.renderer == "wined3d" else []),
                             *(["--swap"] if args.swap else []),
                             "--", str(program), *argv[boundary + 1:]])
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
         print(f"run: {exc}", file=sys.stderr)
         return 2
