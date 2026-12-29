@@ -18,7 +18,8 @@ Open a terminal and run the command for your distribution.
 sudo dnf install git-core curl autoconf perl-interpreter bison flex make gcc clang lld llvm binutils patch \
   pkgconf-pkg-config python3 libX11-devel libXi-devel libXext-devel libXrandr-devel libXrender-devel \
   libXfixes-devel libXcursor-devel libXcomposite-devel libXinerama-devel vulkan-loader-devel wayland-devel \
-  libxkbcommon-devel ocl-icd-devel freetype-devel fontconfig-devel dbus-devel libglvnd-devel glibc-devel
+  libxkbcommon-devel ocl-icd-devel freetype-devel fontconfig-devel dbus-devel libglvnd-devel glibc-devel \
+  glibc.i686
 ```
 
 Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your release from the [umu-launcher releases](https://github.com/Open-Wine-Components/umu-launcher/releases).
@@ -42,7 +43,7 @@ sudo pacman -S --needed git curl autoconf perl bison flex make gcc clang lld llv
   vulkan-icd-loader vulkan-headers wayland libxkbcommon ocl-icd opencl-headers freetype2 fontconfig dbus libglvnd
 ```
 
-**Bazzite** can't install these directly. One person got there [with a Fedora 43 distrobox](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9), and also needed `glibc.i686`, `wine` and `wine32` inside it. We have not checked yet which of the three are required ([#20](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/20)).
+**Bazzite** can't install these directly. One person got there [with a Fedora 43 distrobox](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9). Use the Fedora command above inside it. That report also installed `wine` and `wine32`; setup on a plain Fedora 43 does not need them ([#20](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/20)).
 
 **For fast image processing,** install your graphics driver's OpenCL support too. It is often a separate package. Without it, Capture One processes images on the CPU.
 
