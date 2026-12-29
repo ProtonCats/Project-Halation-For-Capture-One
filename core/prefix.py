@@ -298,7 +298,8 @@ def run(a):
     if getattr(a, "display", "x11") == "wayland":
         env["PROTON_ENABLE_WAYLAND"] = "1"
     if getattr(a, "opencl_vendors", None):
-        env.setdefault("OCL_ICD_VENDORS", a.opencl_vendors)
+        # ocl-icd, Arch's loader, finds nothing in a folder named without the slash; the Khronos one takes either.
+        env.setdefault("OCL_ICD_VENDORS", os.path.join(a.opencl_vendors, ""))
     version = peversion.program_version(watch, program)[0] if program else None
     scope = swap_scope(getattr(a, "swap", False))
     with tempfile.TemporaryDirectory() as tmp:

@@ -620,7 +620,7 @@ class Prefix(unittest.TestCase):
         self.args.opencl_vendors = "/data/opencl-vendors"
         with patch.dict(px.os.environ, {}, clear=False):
             px.os.environ.pop("OCL_ICD_VENDORS", None)
-            self.assertEqual(self.launch_with_opencl()["OCL_ICD_VENDORS"], "/data/opencl-vendors")
+            self.assertEqual(self.launch_with_opencl()["OCL_ICD_VENDORS"], "/data/opencl-vendors/")
             px.os.environ["OCL_ICD_VENDORS"] = "/own/list"
             self.assertEqual(self.launch_with_opencl()["OCL_ICD_VENDORS"], "/own/list")
 
