@@ -43,6 +43,8 @@ class PatchHunks(unittest.TestCase):
 
     def test_every_message_names_a_program_that_shows_it(self):
         for patch in PATCHES:
+            if "-Build-" in patch.name:
+                continue  # makes the source compile; there is no behaviour to show
             with self.subTest(patch=patch.name):
                 message = re.split(r"^(?:diff --git|--- a/)", patch.read_text(), maxsplit=1, flags=re.M)[0]
                 named = re.findall(r"repro/(p[0-9]+[a-z]?-[a-z-]+[a-z])", message)
@@ -57,8 +59,8 @@ class PatchHunks(unittest.TestCase):
         self.assertEqual([(p.name[:4], modules) for p, modules in unix],
                          [("0006", ["winex11.drv"]), ("0007", ["winex11.drv"]), ("0008", ["winex11.drv"]), ("0009", ["winewayland.drv"]),
                           ("0010", ["winewayland.drv", "winex11.drv"]), ("0011", ["winex11.drv"]),
-                          ("0012", ["wined3d"]), ("0013", ["win32u"])])
-        self.assertFalse(any(p.name.startswith(("0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013"))
+                          ("0012", ["wined3d"]), ("0013", ["win32u"]), ("0014", ["winewayland.drv"])])
+        self.assertFalse(any(p.name.startswith(("0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014"))
                              for p, _ in runner.mode_patches(patches, "pe")))
 
     def test_a_miscounted_header_is_caught(self):
