@@ -16,6 +16,9 @@ Guard XOpenDevice, XGetDeviceButtonMapping and XCloseDevice the way
 wintab.c already guards the same calls, and keep the previous mapping
 when the new one cannot be read.
 
+Shown by repro/p1d-wpf-input with device_churn.py, which clicks through
+pointer devices that are gone right after.
+
 Related reports: ValveSoftware/Proton#5744, Wine bugs 57808 and 58686.
 Applies to: Valve Wine fda79a5 (GE-Proton11-12) and Wine master as of 2026-11.
 

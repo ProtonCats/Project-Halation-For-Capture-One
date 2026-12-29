@@ -16,6 +16,9 @@ when selecting its surface role.
 Leave the Windows visibility style intact, so raising the alpha later
 maps the window again through the normal window state update.
 
+Shown by repro/p8-layered-alpha --alpha 2: nothing is mapped, and --then
+with a higher alpha maps the window.
+
 Applies to: Valve Wine fda79a5 (GE-Proton11-12) after GE's preparation, in order after 0009.
 
 --- a/dlls/winex11.drv/window.c

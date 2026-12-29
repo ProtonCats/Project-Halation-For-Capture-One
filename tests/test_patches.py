@@ -41,6 +41,15 @@ class PatchHunks(unittest.TestCase):
             with self.subTest(patch=patch.name):
                 self.assertEqual(hunk_errors(patch.read_text()), [])
 
+    def test_every_message_names_a_program_that_shows_it(self):
+        for patch in PATCHES:
+            with self.subTest(patch=patch.name):
+                message = re.split(r"^(?:diff --git|--- a/)", patch.read_text(), maxsplit=1, flags=re.M)[0]
+                named = re.findall(r"repro/(p[0-9]+[a-z]?-[a-z-]+[a-z])", message)
+                self.assertTrue(named)
+                for name in named:
+                    self.assertTrue((PATCHES[0].parents[1] / "repro" / name).is_dir(), name)
+
     def test_window_driver_patches_route_only_to_unix_mode(self):
         from core import runner
         patches = runner.our_patches()
