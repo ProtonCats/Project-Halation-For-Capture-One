@@ -27,11 +27,14 @@ Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your r
 **Debian 13 and Ubuntu 24.04** (not tried yet):
 
 ```sh
+sudo dpkg --add-architecture i386 && sudo apt update
 sudo apt install git curl autoconf perl bison flex make gcc clang lld llvm binutils patch pkg-config python3 \
   libx11-dev libxi-dev libxext-dev libxrandr-dev libxrender-dev libxfixes-dev libxcursor-dev libxcomposite-dev \
   libxinerama-dev libvulkan-dev libwayland-dev libxkbcommon-dev libxkbregistry-dev ocl-icd-opencl-dev \
   libfreetype-dev libfontconfig-dev libdbus-1-dev libegl-dev libc6-dev
 ```
+
+The first line switches on 32-bit packages, which `umu-launcher` depends on.
 
 Then install `umu-launcher` from the `.deb` packages on its [releases page](https://github.com/Open-Wine-Components/umu-launcher/releases).
 
