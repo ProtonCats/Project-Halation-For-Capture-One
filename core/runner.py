@@ -14,7 +14,6 @@ installed: git, curl, autoconf, autoheader, perl, bison, flex, make, gcc, clang,
 """
 import argparse
 import copy
-import fnmatch
 import hashlib
 import http.client
 import json

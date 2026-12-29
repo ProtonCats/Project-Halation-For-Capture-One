@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -78,7 +79,7 @@ class TreeHashTest(unittest.TestCase):
         self.assertEqual(run("compare", self.root, self.manifest), (1, ["changed readme.txt mode"]))
 
     def test_manifest_without_root_entry_still_compares_clean(self):
-        lines = [l for l in self.manifest.read_text().splitlines() if json.loads(l)["path"] != "."]
+        lines = [line for line in self.manifest.read_text().splitlines() if json.loads(line)["path"] != "."]
         self.manifest.write_text("\n".join(lines) + "\n")
         self.assertEqual(run("compare", self.root, self.manifest), (0, []))
         os.chmod(self.root / "readme.txt", 0o755)
@@ -122,6 +123,25 @@ class TreeHashTest(unittest.TestCase):
         (folder / "new").write_text("x")
         code, lines = run("compare", self.root, self.manifest)
         self.assertEqual((code, len(lines), lines[0][-6:]), (1, 1, "/d/new"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_unreadable_folder_is_an_error(self):
+        (self.root / "bin").chmod(0)
+        try:
+            for command in ("compare", "snapshot"):
+                self.assertEqual(run(command, self.root, self.manifest), (2, []))
+        finally:
+            (self.root / "bin").chmod(0o755)
+
+    def test_names_that_are_no_text_survive_the_manifest(self):
+        name = os.fsencode(self.root) + b"/not-\xff\xfe-text"
+        with open(name, "wb") as f:
+            f.write(b"x")
+        self.assertEqual(run("snapshot", self.root, self.manifest)[0], 0)
+        self.assertEqual(run("compare", self.root, self.manifest), (0, []))
+        os.unlink(name)
+        code = subprocess.run([sys.executable, treehash.__file__, "compare", self.root, self.manifest], capture_output=True)
+        self.assertEqual((code.returncode, code.stdout.count(b"removed not-\\xff\\xfe-text")), (1, 1), code.stderr)
 
     def test_unreadable_file_is_an_error(self):
         p = self.root / "readme.txt"

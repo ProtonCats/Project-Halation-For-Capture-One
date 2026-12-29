@@ -704,9 +704,6 @@ class FetchRunner(Sandbox):
         self.assertEqual(list(self.dest.iterdir()), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class Packages(unittest.TestCase):
     def test_packages_are_asked_for_one_by_one(self):
         def exists(command, **kwargs):
@@ -1083,3 +1080,7 @@ class UnixPreparation(Sandbox):
         with self.assertRaisesRegex(SystemExit, "prep failed"):
             self.prepare()
         self.assertFalse((self.root / ".prepared").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

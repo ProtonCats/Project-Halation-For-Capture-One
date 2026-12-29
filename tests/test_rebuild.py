@@ -3,6 +3,8 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 from core import rebuild as rb, treehash
 
+ROOT = Path(__file__).resolve().parents[1]
 INPUTS = {"base": "Release-2", "pe": "a" * 64, "unix": "b" * 64}
 
 
@@ -379,6 +382,27 @@ class Rebuild(unittest.TestCase):
                 pass
         with rb.lock(self.data):
             pass
+
+    def test_a_lock_held_by_another_process_is_refused(self):
+        self.data.mkdir(parents=True, exist_ok=True)
+        hold = "import sys; from pathlib import Path; from core import rebuild\n" \
+               "with rebuild.lock(Path(sys.argv[1])): print('held', flush=True); sys.stdin.read()"
+        with subprocess.Popen([sys.executable, "-c", hold, str(self.data)], cwd=ROOT, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as other:
+            self.assertEqual(other.stdout.readline(), "held\n")
+            with self.assertRaisesRegex(ValueError, "another setup is running"), rb.lock(self.data):
+                pass
+            other.stdin.close()
+            self.assertEqual(other.wait(10), 0)
+        with rb.lock(self.data):
+            pass
+
+    def test_a_lock_that_is_a_link_is_refused(self):
+        self.put("outside", "keep")
+        (self.data / rb.LOCK).symlink_to(self.data / "outside")
+        with self.assertRaises(OSError), rb.lock(self.data):
+            pass
+        self.assertEqual((self.data / "outside").read_text(), "keep")
 
 
 if __name__ == "__main__":

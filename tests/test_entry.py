@@ -847,6 +847,13 @@ class Entry(unittest.TestCase):
             self.assertEqual(en.run_main(common), 0, self.stderr.getvalue())
         self.assertEqual(seen, [str(other)] * 2)
 
+    def test_a_host_without_opencl_starts_the_app_and_says_so(self):
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        with patch.object(en, "OPENCL_HOST", self.root / "absent"), patch.object(en.prefix, "main", return_value=0) as launch:
+            self.assertEqual(en.run_main(["--data", str(self.data)]), 0)
+        self.assertNotIn("--opencl-vendors", launch.call_args.args[0])
+        self.assertIn("image processing stays on the CPU", self.stderr.getvalue())
+
     def test_run_forwards_profile_program_and_extra_arguments(self):
         self.assertEqual(self.setup(), 0)
         def launch(args):
