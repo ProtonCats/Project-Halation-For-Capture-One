@@ -362,8 +362,14 @@ def run_main(argv=None):
         profile_file = Path(args.profile).resolve() if args.profile else PROFILE
         raw = profile_file.read_bytes()
         profile = profiles.load_profile(raw)
-        if not (data / "runners/patched").is_dir() and os.path.lexists(data / rebuild.STAGING):
-            with rebuild.lock(data):  # setup was stopped in the middle of a switch
+        journal = None
+        if os.path.lexists(data / rebuild.STAGING):
+            try:
+                journal = rebuild.state(data)
+            except (OSError, ValueError, KeyError, TypeError):
+                journal = None  # staging that run cannot read must not stop the launch; setup says what is wrong with it
+        if journal and journal["state"] in ("switching", "undoing"):
+            with rebuild.lock(data):  # setup was stopped in the middle of a switch, or of the undo after a failed one
                 rebuild.recover(data)
         program = executable(data / "pfx", profile)
         profiles.follow(data / "pfx", data / "runners/patched", raw, rebuild.lock(data),

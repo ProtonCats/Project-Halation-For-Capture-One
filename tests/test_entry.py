@@ -513,6 +513,54 @@ class Entry(unittest.TestCase):
                     manifest = json.loads((self.data / "runners/patched/halation-runner.json").read_text())
                     self.assertEqual(manifest["dlls"]["sample.dll"]["sha256"], en.runner.sha256(self.data / "runner-work/out/sample.dll"))
 
+    def test_a_kill_during_the_undo_is_finished_by_run(self):
+        class Kill(BaseException):
+            pass
+        self.new_patch(b"first")
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        old = self.runner_bytes()
+        self.new_patch(b"second")
+        real_current, seen = en.RunnerSet.current, []
+        def current(self_set):
+            seen.append(self_set.root)
+            if len(seen) == 2:
+                raise ValueError("injected")
+            return real_current(self_set)
+        real_move, moves = en.rebuild.move, []
+        def move(source, target):
+            moves.append(Path(source).relative_to(self.data))
+            if len(moves) == 5:  # the switch made its four moves; stop at the undo's first
+                raise Kill
+            return real_move(source, target)
+        with patch.object(en.RunnerSet, "current", current), patch.object(en.rebuild, "move", side_effect=move):
+            with self.assertRaises(Kill):
+                self.setup()
+        journal = json.loads((self.data / "rebuild/rebuild.json").read_text())
+        self.assertEqual(journal["state"], "undoing")
+        self.assertNotEqual(self.runner_bytes(), old, "the failed new runner was left in place")
+        self.assertTrue((self.data / "rebuild/old/runners/patched").is_dir())
+        launched = []
+        def launch(args):
+            launched.append(Path(args[args.index("--runner") + 1]))
+            return 0
+        with patch.object(en.prefix, "main", side_effect=launch):
+            self.assertEqual(en.run_main(["--data", str(self.data)]), 0, self.stderr.getvalue())
+        self.assertEqual(launched, [self.data / "runners/patched"])
+        self.assertEqual(self.runner_bytes(), old, "run finished the undo and launched the restored old runner")
+        self.assertFalse((self.data / "rebuild/old/runners/patched").exists())
+        self.assertEqual(json.loads((self.data / "rebuild/rebuild.json").read_text())["state"], "undone")
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())  # the next setup takes the staged set down
+        self.assertFalse((self.data / "rebuild").exists())
+
+    def test_a_staging_folder_run_cannot_read_does_not_stop_the_launch(self):
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        self.put(self.data / "rebuild/stray", b"stray")
+        with patch.object(en.prefix, "main", return_value=0) as launch:
+            self.assertEqual(en.run_main(["--data", str(self.data)]), 0, self.stderr.getvalue())
+        self.assertTrue((Path(launch.call_args[0][0][2]) / "version").is_file())
+        with self.assertRaisesRegex(ValueError, "not a folder setup made"):
+            en.rebuild.begin(self.data, {"base": "Release-1"})  # setup still says what is wrong with it
+
     def test_no_switch_while_a_program_runs_in_the_prefix(self):
         self.assertEqual(self.setup(), 0)
         old = self.runner_bytes()
