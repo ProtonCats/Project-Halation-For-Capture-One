@@ -62,7 +62,10 @@ def xprop_profile(text):
     m = re.search(r"_ICC_PROFILE\s*=\s*([\d,\s]+)$", text.strip())
     if not m:
         return None
-    return bytes(int(v) for v in m.group(1).split(",") if v.strip())
+    values = [int(v) for v in m.group(1).split(",") if v.strip()]
+    if any(v > 255 for v in values):  # not a list of bytes, so not a profile
+        die("the X11 root's _ICC_PROFILE is not an ICC profile")
+    return bytes(values)
 
 
 def host_profile(given):
@@ -104,7 +107,7 @@ def section(reg_text, key_path):
 
 def saved_list(reg_text, key_path, value="ICMProfile"):
     """A REG_MULTI_SZ value from a saved registry file (str(7):"a\\0b\\0" form)."""
-    m = re.search(r'^"' + value + r'"=str\(7\):"(.*)"$', section(reg_text, key_path), re.M)
+    m = re.search(r'^"' + value + r'"=str\(7\):"(.*)"\s*$', section(reg_text, key_path), re.M)  # \s: a file with CRLF
     if not m:
         return []
     return [s for s in m.group(1).replace('\\"', '"').replace("\\\\", "\\").split("\\0") if s]
@@ -131,6 +134,24 @@ def checked_prefix(runner, prefix):
     return relative, stamp, name
 
 
+def registry(prefix, name):
+    """The text of a saved registry file; stops when the prefix has none."""
+    path = prefix / name
+    if not path.is_file():
+        die(f"{prefix} has no {name}; create the prefix first")
+    return path.read_text(errors="replace")
+
+
+def destination(prefix, name):
+    """Where the profile goes; stops at a link on the way or in its place, which would lead a write out of the prefix."""
+    path = prefix
+    for part in (COLOUR_DIR / name).parts:
+        path = path / part
+        if path.is_symlink():
+            die(f"{path} must not be a link")
+    return path
+
+
 def wine(runner, prefix, args, timeout=120):
     env = px.environment(runner, prefix)
     env["WINEDEBUG"] = "-all"
@@ -147,8 +168,7 @@ def link(a):
     runner, prefix = Path(a.runner).resolve(), Path(a.prefix).resolve()
     if not (runner / "files/bin/wine").is_file():
         die(f"{runner} has no files/bin/wine")
-    if not (prefix / "system.reg").is_file():
-        die(f"{prefix} has no system.reg; create the prefix first")
+    saved_text = {name: registry(prefix, name) for name in ("system.reg", "user.reg")}
     relative, stamp, runner_name = checked_prefix(runner, prefix)
     found = host_profile(a.profile)
     if not found:
@@ -160,14 +180,14 @@ def link(a):
         die(f"{name} from {source} is not an ICC profile")
     if kind != "mntr":
         print(f"warning: {name} is an ICC '{kind}' profile, not a display ('mntr') profile")
-    indices = display_indices((prefix / "system.reg").read_text(errors="replace"))
+    indices = display_indices(saved_text["system.reg"])
     if not indices:
         die("no display device keys in the prefix yet; start any program in it once, then link again")
-    dest = prefix / COLOUR_DIR / name
+    dest = destination(prefix, name)
     if dest.exists() and dest.read_bytes() != data:
         stem, suffix = os.path.splitext(name)
         name = f"{stem}-{hashlib.sha256(data).hexdigest()[:8]}{suffix}"
-        dest = prefix / COLOUR_DIR / name
+        dest = destination(prefix, name)
     if dest.exists() and dest.read_bytes() != data:
         die(f"profile destination contains different bytes: {dest}")
     scopes = {"system": ["system"], "user": ["user"], "both": ["system", "user"]}[a.scope]
@@ -176,7 +196,7 @@ def link(a):
         for scope in scopes:
             key, saved = keys_for(scope, index)
             reg_file = "system.reg" if scope == "system" else "user.reg"
-            current = saved_list((prefix / reg_file).read_text(errors="replace"), saved)
+            current = saved_list(saved_text[reg_file], saved)
             plan.append((key, with_default(current, name)))
     print(f"profile {name} from {source} -> {dest}")
     for key, names in plan:
@@ -188,13 +208,14 @@ def link(a):
         print("note: Wine rebuilds display class keys at every start; the system-scope value lasts until then")
     if a.dry_run:
         return 0
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists():
-        dest.write_bytes(data)
     if __package__:
-        from .setup import guarded
+        from .setup import guarded, replace_file
     else:
-        from setup import guarded
+        from setup import guarded, replace_file
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not destination(prefix, name).exists():
+        replace_file(dest, data)
+        dest.chmod(0o644)
     def execute():
         px.record_runner(prefix, stamp, runner_name)
         try:
@@ -221,8 +242,7 @@ def link(a):
 
 def show(a):
     prefix = Path(a.prefix).resolve()
-    system = (prefix / "system.reg").read_text(errors="replace")
-    user = (prefix / "user.reg").read_text(errors="replace") if (prefix / "user.reg").exists() else ""
+    system, user = registry(prefix, "system.reg"), registry(prefix, "user.reg")
     for index in display_indices(system):
         for label, text in (("system", system), ("user", user)):
             names = saved_list(text, keys_for(label, index)[1])
@@ -243,7 +263,10 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.cmd == "link" and not a.runner:
         die("link needs --runner")
-    return link(a) if a.cmd == "link" else show(a)
+    try:
+        return link(a) if a.cmd == "link" else show(a)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        die(str(error))
 
 
 if __name__ == "__main__":
