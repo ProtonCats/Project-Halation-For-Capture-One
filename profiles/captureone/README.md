@@ -6,6 +6,7 @@
 Each setting in `profile.json` and what it fixes.
 
 - Install folder: `drive_c/Program Files/Capture One` identifies the protected install tree.
+- `app_id`: gives the windows the class `steam_app_captureone`. Under `steam_app_default`, which umu gives every program without an ID, a desktop's rules for games caught Preferences and other small windows and made them fullscreen.
 - Installer switches: `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` select the public silent installation mode; `/LOG=C:\halation-install.log` keeps the installer's own log inside the prefix (`drive_c/halation-install.log`), since the installer sometimes stops in its preparing stage.
 - Prerequisites: none; the installer supplies its own runtimes.
 - Windows version: `win10` selects the measured base configuration.
