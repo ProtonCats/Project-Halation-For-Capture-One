@@ -324,7 +324,9 @@ def setup_main(argv=None):
 
 
 def opencl_vendors(data):
-    """A fresh copy of the host's OpenCL ICD list, Mesa's rusticl left out; None when the host lists none.
+    """A copy of the host's OpenCL ICD list, Mesa's rusticl left out; None when the host lists none.
+
+    Only what differs is written, each file in one step: another launch may be reading the list right now.
 
     The runtime container Proton starts in has no ICD list of its own, so Wine's opencl finds no platform without it.
     """
@@ -334,10 +336,14 @@ def opencl_vendors(data):
     if target.is_symlink():
         raise ValueError(f"{target} must not be a symlink")
     target.mkdir(parents=True, exist_ok=True)
+    listed = {icd.name: icd.read_bytes() for icd in icds}
     for old in target.glob("*.icd"):
-        old.unlink()
-    for icd in icds:
-        (target / icd.name).write_bytes(icd.read_bytes())
+        if old.name not in listed:
+            old.unlink(missing_ok=True)
+    for name, data in listed.items():
+        copy = target / name
+        if copy.is_symlink() or not copy.is_file() or copy.read_bytes() != data:
+            profiles.replace_file(copy, data)
     return target if icds else None
 
 

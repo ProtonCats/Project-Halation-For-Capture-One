@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 ProtonCats and contributors
 # SPDX-License-Identifier: MIT
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import hashlib
 import io
@@ -1112,6 +1113,24 @@ class Entry(unittest.TestCase):
                     (self.pfx / en.profiles.MARKER).write_text(text)
                 self.launched()
                 self.assertEqual(self.ran, [])
+
+    def test_launches_at_once_never_see_a_part_of_the_opencl_list(self):
+        host = self.root / "vendors"
+        host.mkdir()
+        for number in range(40):
+            (host / f"{number}.icd").write_text(f"lib{number}.so\n")
+        with patch.object(en, "OPENCL_HOST", host):
+            target = en.opencl_vendors(self.data)
+            def launch(_):
+                en.opencl_vendors(self.data)
+                return len([p for p in target.glob("*.icd") if p.read_text() == f"lib{p.stem}.so\n"])
+            with ThreadPoolExecutor(8) as pool:
+                self.assertEqual(set(pool.map(launch, range(200))), {40})
+            (target / "0.icd").unlink()
+            (target / "0.icd").symlink_to(self.installer)
+            en.opencl_vendors(self.data)
+        self.assertEqual((target / "0.icd").read_text(), "lib0.so\n")
+        self.assertEqual(self.installer.read_bytes(), b"local")
 
     def test_opencl_vendor_list_is_rebuilt_without_rusticl(self):
         host = self.root / "vendors"
