@@ -40,7 +40,6 @@ namespace Probes
                     }
                     else throw new ArgumentException("usage: P8LayeredAlpha [--alpha 0..255] [--mode slwa|ulw] [--hold SECONDS] [--then 0..255]");
                 }
-                if (then >= 0 && mode != "slwa") throw new ArgumentException("--then needs --mode slwa");
                 Probe.Result["alpha"] = alpha;
                 Probe.Result["mode"] = mode;
                 Probe.Result["holdSeconds"] = hold;

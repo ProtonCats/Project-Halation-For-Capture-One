@@ -15,11 +15,20 @@ Delete _NET_WM_WINDOW_OPACITY on this path, including window recreation,
 so compositors honouring the hint do not apply the alpha a second time.
 Keep the existing opacity-hint fallback without ARGB or XRender, or for
 embedded and foreign windows. Full opacity, attribute removal and colour-key
-requests retain the default-visual path; UpdateLayeredWindow is unchanged.
+requests retain the default-visual path.
+
+A window that UpdateLayeredWindow draws has an alpha in each pixel, and its
+surface never takes the constant one. When SetLayeredWindowAttributes fades
+such a window later, the hint stays and multiplies the two, as without this
+patch.
 
 A window that shows its own OpenGL, Vulkan or Direct3D frames keeps the
 default visual and the hint as well: the frames cover the surface and carry
 no alpha. The window's state is updated when such frames come or go.
+
+Shown by repro/p8-layered-alpha: on Windows the window is see-through, under
+Wine it was opaque without a compositor that honours the hint. With --mode ulw
+--then it draws a bitmap first and fades it afterwards.
 
 Applies to: Valve Wine fda79a5 (GE-Proton11-12) after GE's preparation, in order after 0007.
 The driver interface version is unchanged (111).
@@ -27,35 +36,37 @@ The driver interface version is unchanged (111).
 diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
 --- a/dlls/winex11.drv/init.c
 +++ b/dlls/winex11.drv/init.c
-@@ -87,6 +87,14 @@
-     palette_size = X11DRV_PALETTE_Init();
+@@ -90,6 +90,14 @@
+ }
  
-     stock_bitmap_pixmap = XCreatePixmap( gdi_display, root_window, 1, 1, 1 );
-+}
-+
-+
+ 
 +/* Only XRender copies between depths, which a 32-bit top-level needs for the frames of its 3D child windows. */
 +BOOL xrender_available(void)
 +{
 +    pthread_once( &init_once, device_init );
 +    return xrender_funcs != NULL;
- }
- 
- 
++}
++
++
+ static X11DRV_PDEVICE *create_x11_physdev( Drawable drawable )
+ {
+     X11DRV_PDEVICE *physDev;
 diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
 --- a/dlls/winex11.drv/window.c
 +++ b/dlls/winex11.drv/window.c
-@@ -755,6 +755,32 @@
+@@ -754,6 +754,33 @@
+ }
  
  
- /***********************************************************************
++/***********************************************************************
 + *              use_constant_alpha
 + *
-+ * Constant alpha goes into the surface of a 32-bit window, unless the window's own 3D frames cover that surface.
++ * Constant alpha goes into the surface of a 32-bit window, unless the window's own 3D frames cover that surface or
++ * UpdateLayeredWindow draws it: its pixels have an alpha of their own, which the opacity hint multiplies.
 + */
 +BOOL use_constant_alpha( const struct x11drv_win_data *data, BOOL argb, BYTE alpha, DWORD flags )
 +{
-+    return argb && !data->embedded && !data->client_window && alpha != 255 &&
++    return argb && !data->embedded && !data->client_window && !data->per_pixel && alpha != 255 &&
 +           (flags & (LWA_ALPHA | LWA_COLORKEY)) == LWA_ALPHA;
 +}
 +
@@ -67,18 +78,17 @@ diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
 +    DWORD flags;
 +    BYTE alpha;
 +
-+    if (!data->whole_window || layered_overlay_alpha_enabled()) return;
++    if (!data->whole_window || data->per_pixel || layered_overlay_alpha_enabled()) return;
 +    if (!NtUserGetLayeredWindowAttributes( data->hwnd, NULL, &alpha, &flags )) return;
 +    if (use_constant_alpha( data, argb, alpha, flags ) == !data->use_alpha)
 +        NtUserPostMessage( data->hwnd, WM_WINE_UPDATEWINDOWSTATE, 0, 0 );
 +}
 +
 +
-+/***********************************************************************
+ /***********************************************************************
   *              sync_window_text
   */
- static void sync_window_text( Display *display, Window win, const WCHAR *text )
-@@ -2755,6 +2781,7 @@
+@@ -2755,6 +2782,7 @@
      }
  
      data->client_window = 0;
@@ -86,7 +96,7 @@ diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
  }
  
  
-@@ -2779,6 +2806,7 @@
+@@ -2779,6 +2807,7 @@
      set_wine_allow_flip( client_window, 1 );
  
      data->client_window = client_window;
@@ -94,7 +104,7 @@ diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
  }
  
  
-@@ -2797,6 +2825,7 @@
+@@ -2797,6 +2826,7 @@
          {
              if (data->whole_window) client_window_events_disable( data, client_window );
              data->client_window = 0;
@@ -102,19 +112,26 @@ diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
          }
          release_win_data( data );
      }
-@@ -2951,6 +2980,11 @@
+@@ -2951,6 +2981,10 @@
  
      /* set the window opacity */
      if (!NtUserGetLayeredWindowAttributes( data->hwnd, &key, &alpha, &layered_flags )) layered_flags = 0;
 +    /* Constant alpha is already in the ARGB surface. Do not multiply it twice. */
-+    if (!data->embedded && data->use_alpha && argb_visual.visualid &&
-+        data->vis.visualid == argb_visual.visualid &&
-+        (layered_flags & (LWA_ALPHA | LWA_COLORKEY)) == LWA_ALPHA && alpha != 255)
++    if (data->use_alpha && data->vis.visualid == argb_visual.visualid &&
++        use_constant_alpha( data, argb_visual.visualid && xrender_available(), alpha, layered_flags ))
 +        layered_flags &= ~LWA_ALPHA;
      sync_window_opacity( data->display, data->whole_window, alpha, layered_flags );
      sync_window_input_shape( data );
  
-@@ -4031,11 +4065,18 @@
+@@ -3092,6 +3126,7 @@
+         if (changed & WS_EX_LAYERED) /* changing WS_EX_LAYERED resets attributes */
+         {
+             data->layered = FALSE;
++            data->per_pixel = FALSE;
+             /* Layered overlay (WINE_LAYERED_OVERLAY_ALPHA): keep the ARGB visual instead
+              * of resetting to the opaque default, so the compositor keeps blending. */
+             if (layered_overlay_alpha_enabled() && argb_visual.visualid)
+@@ -4031,11 +4066,18 @@
   */
  void X11DRV_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWORD flags )
  {
@@ -202,7 +219,7 @@ diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
          surface->image = image;
          surface->byteswap = byteswap;
          surface->window = window;
-@@ -1993,14 +2017,24 @@
+@@ -1993,14 +2017,25 @@
  {
      struct window_surface *previous;
      struct x11drv_win_data *data;
@@ -215,7 +232,8 @@ diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
  
      if (!(data = get_win_data( hwnd ))) return TRUE; /* use default surface */
 +    if (!NtUserGetLayeredWindowAttributes( hwnd, NULL, &alpha, &flags )) flags = 0;
-+    constant_alpha = !layered && use_constant_alpha( data, argb, alpha, flags );
++    data->per_pixel = !!layered;
++    constant_alpha = use_constant_alpha( data, argb, alpha, flags );
 +    if (constant_alpha) set_window_visual( data, &argb_visual, TRUE );
 +    else if (!layered && data->client_window && data->use_alpha && (flags & LWA_ALPHA) && !layered_overlay_alpha_enabled())
 +        set_window_visual( data, &default_visual, FALSE ); /* its own 3D frames came after the alpha */
@@ -228,7 +246,7 @@ diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
          /* re-create window surface is window has changed, which can happen when changing visual */
          TRACE( "re-creating hwnd %p surface with new window %lx\n", data->hwnd, data->whole_window );
      }
-@@ -2011,14 +2045,14 @@
+@@ -2011,14 +2046,14 @@
          data->layered = TRUE;
          if (!data->embedded && argb_visual.visualid) set_window_visual( data, &argb_visual, TRUE );
      }
@@ -256,7 +274,15 @@ diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
  extern BOOL layered_overlay_shape_enabled(void);
  extern BOOL layered_overlay_alpha_enabled(void);
  extern BOOL layered_overlay_input_shape_enabled(void);
-@@ -765,6 +766,7 @@
+@@ -700,6 +701,7 @@
+     UINT        shaped : 1;     /* is window using a custom region shape? */
+     UINT        layered : 1;    /* is window layered and with valid attributes? */
+     UINT        use_alpha : 1;  /* does window use an alpha channel? */
++    UINT        per_pixel : 1;  /* is its surface drawn by UpdateLayeredWindow? */
+     UINT        skip_taskbar : 1; /* does window should be deleted from taskbar */
+     UINT        add_taskbar : 1; /* does window should be added to taskbar regardless of style */
+     UINT        is_fullscreen : 1; /* is the window visible rect fullscreen */
+@@ -765,6 +767,7 @@
  extern Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *visual, Colormap colormap );
  extern void detach_client_window( struct x11drv_win_data *data, Window client_window );
  extern void attach_client_window( struct x11drv_win_data *data, Window client_window );

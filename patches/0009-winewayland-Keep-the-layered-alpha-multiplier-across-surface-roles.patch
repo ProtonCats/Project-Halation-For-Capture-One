@@ -13,6 +13,8 @@ from the saved multiplier. This preserves opacity when the surface gains
 a role and allows later attribute updates to recreate a modifier that
 was removed at full opacity.
 
+Shown by repro/p8-layered-alpha on winewayland.drv.
+
 Applies to: Valve Wine fda79a5 (GE-Proton11-12) after GE's preparation, in order after 0008.
 
 --- a/dlls/winewayland.drv/wayland_surface.c
