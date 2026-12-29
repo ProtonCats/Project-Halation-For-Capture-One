@@ -19,7 +19,7 @@ sudo dnf install git-core curl autoconf perl-interpreter bison flex make gcc cla
   pkgconf-pkg-config python3 libX11-devel libXi-devel libXext-devel libXrandr-devel libXrender-devel \
   libXfixes-devel libXcursor-devel libXcomposite-devel libXinerama-devel vulkan-loader-devel wayland-devel \
   libxkbcommon-devel ocl-icd-devel freetype-devel fontconfig-devel dbus-devel libglvnd-devel glibc-devel \
-  glibc.i686
+  glibc.i686 libX11.i686 libXext.i686 freetype.i686 vulkan-loader.i686
 ```
 
 Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your release from the [umu-launcher releases](https://github.com/Open-Wine-Components/umu-launcher/releases).
