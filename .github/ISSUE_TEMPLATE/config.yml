@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 ProtonCats and contributors
+# SPDX-License-Identifier: MIT
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/ProtonCats/Project-Halation-For-Capture-One/discussions/categories/q-a
+    about: Not sure it is a bug, or stuck during setup? Ask in Discussions.
+  - name: Report a security problem
+    url: https://github.com/ProtonCats/Project-Halation-For-Capture-One/security/advisories/new
+    about: This stays private until it is fixed.

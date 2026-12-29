@@ -733,7 +733,7 @@ class Entry(unittest.TestCase):
         errors = self.stderr.getvalue()
         self.assertIn("missing required tools: flex, objdump", errors)
         self.assertIn("missing development packages (pkg-config names): freetype2, egl", errors)
-        self.assertIn("README.md", errors)
+        self.assertIn("docs/install.md", errors)
         self.assertFalse(self.data.exists())
 
     def test_packages_alone_stop_setup_too(self):
