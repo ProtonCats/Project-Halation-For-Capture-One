@@ -667,6 +667,18 @@ class Prefix(unittest.TestCase):
         self.assertEqual(env["WINEPREFIX"], str(self.prefix))
         self.assertEqual(env["PROTONPATH"], str(self.runner))
 
+    def test_run_gives_the_windows_the_name_from_the_profile(self):
+        self.make_ready()
+        self.assertEqual(self.launch_with_profile({"app_id": "captureone"})["GAMEID"], "umu-captureone")
+        self.assertEqual(self.launch_with_profile({})["GAMEID"], "umu-default")
+
+    def test_an_app_id_is_never_the_number_of_a_steam_game(self):
+        for value in ("captureone", "3dapp", "a"):
+            self.assertEqual(px.validate_app_id(value), value)
+        for value in ("1018010", "", "Capture", "capture-one", "capture one", "a\n", "a" * 33, 7, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                px.validate_app_id(value)
+
     def test_profile_without_environment_preserves_the_launch_environment(self):
         self.make_ready()
         with patch.dict(px.os.environ, {"BASE_SETTING": "keep"}):

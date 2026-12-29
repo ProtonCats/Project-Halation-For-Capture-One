@@ -173,6 +173,16 @@ def validate_environment(values):
     return values
 
 
+def validate_app_id(value):
+    """The profile's name for its windows: X11 gets the class steam_app_<app_id>, by which a desktop's rules can tell the app.
+
+    A number is refused: it would be the ID of a Steam game, and Proton and Wine change what they do for some of those.
+    """
+    if not isinstance(value, str) or not re.fullmatch(r"(?=[0-9]*[a-z])[a-z0-9]{1,32}", value):
+        raise ValueError("app_id must be up to 32 small letters and digits, with at least one letter")
+    return value
+
+
 def in_use(prefix, proc=Path("/proc")):
     """A process of this user that runs in prefix, as "name, process number", or None.
 
@@ -278,6 +288,8 @@ def run(a):
             if not isinstance(profile, dict):
                 raise ValueError("profile must be an object")
             extra = validate_environment(profile.get("environment", {}))
+            if "app_id" in profile:
+                extra = {**extra, "GAMEID": "umu-" + validate_app_id(profile["app_id"])}
             if not watch:
                 relative = profile.get("install_dir")
                 if not isinstance(relative, str) or not relative:

@@ -10,6 +10,10 @@ Look for the words your terminal printed.
 - **`a local installer file is required`**: the path after `./setup` must point to the installer `.exe`.
 - **"Open With plugin could not be enabled"** in Capture One: that plugin needs Microsoft's .NET Framework 4.8; see the [reference](reference.md#optional-the-plugin-runtime). Click Cancel to go on without it.
 
+## Small windows open fullscreen, or the monitor goes black
+
+Some desktops, mostly Hyprland setups, have a rule that treats every window of the class `steam_app_...` as a game. Capture One's windows have the class `steam_app_captureone`. Leave that class out of the rule. On Hyprland, `hyprctl clients` shows the class of each open window.
+
 ## The account window crashes
 
 The account window crashes on Bazzite. There is no fix yet. If you see it too, add your distribution, graphics card and the last lines from the terminal to [#21](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/21).

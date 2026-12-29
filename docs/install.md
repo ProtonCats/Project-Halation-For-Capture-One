@@ -94,6 +94,7 @@ Name=Capture One (Halation)
 Exec=/home/<your user name>/halation/run
 Icon=camera-photo
 Categories=Graphics;Photography;
+StartupWMClass=steam_app_captureone
 ```
 
 ## Update

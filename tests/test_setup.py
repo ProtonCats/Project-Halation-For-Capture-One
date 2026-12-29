@@ -1057,6 +1057,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(profile, {
             "install_dir": "drive_c/Program Files/Capture One",
             "program": "Capture One/CaptureOne.exe",
+            "app_id": "captureone",
             "installer_args": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=C:\\halation-install.log"],
             "prerequisites": [], "windows_version": "win10", "dll_overrides": {"wintab32": "disabled"},
             "registry": [
@@ -1067,6 +1068,11 @@ class Setup(unittest.TestCase):
             ],
             "environment": {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--disable-gpu"},
         })
+
+    def test_app_id_is_checked_with_the_profile(self):
+        self.assertEqual(st.load_profile(json.dumps({**self.profile, "app_id": "example"}))["app_id"], "example")
+        with self.assertRaises(ValueError):
+            st.load_profile(json.dumps({**self.profile, "app_id": "1018010"}))
 
     def test_environment_validation_refuses_invalid_names_and_values(self):
         cases = [[], {"lower": "value"}, {"1NAME": "value"}, {"BAD-NAME": "value"},

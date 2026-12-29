@@ -1,6 +1,7 @@
 {
   "install_dir": "drive_c/Program Files/Capture One",
   "program": "Capture One/CaptureOne.exe",
+  "app_id": "captureone",
   "installer_args": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/LOG=C:\\halation-install.log"],
   "prerequisites": [],
   "windows_version": "win10",

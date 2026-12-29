@@ -9,6 +9,7 @@ JSON: prerequisites=[{name,url,sha256,args}], registry=[{key,name,type,data}],
 dll_overrides={dll: builtin|native|disabled}, windows_version="win10",
 environment={NAME: "value"} optionally adds launch variables; uppercase names cannot
 override runner or loader settings (see prefix.validate_environment). Values are strings.
+app_id="example" optionally names the windows: their X11 class becomes steam_app_example.
 installer_args=[], install_dir="drive_c/Program Files/Example". Only install_dir is
 required; optional program is relative inside install_dir without "..".
 Other collections default empty. Prerequisite args must not be empty:
@@ -111,7 +112,7 @@ def validate_environment(values):
 
 def load_profile(raw):
     profile = json.loads(raw)
-    fields = {"prerequisites", "registry", "dll_overrides", "windows_version", "installer_args", "install_dir", "environment", "program"}
+    fields = {"prerequisites", "registry", "dll_overrides", "windows_version", "installer_args", "install_dir", "environment", "program", "app_id"}
     if not isinstance(profile, dict) or set(profile) - fields:
         raise ValueError("unknown profile fields; installer downloads are not supported")
     for field, default in (("prerequisites", []), ("registry", []), ("dll_overrides", {}),
@@ -119,6 +120,8 @@ def load_profile(raw):
         profile.setdefault(field, default)
     arguments(profile["installer_args"])
     validate_environment(profile.get("environment", {}))
+    if "app_id" in profile:
+        px.validate_app_id(profile["app_id"])
     if not re.fullmatch(r"win(?:[0-9]+|xp)", text(profile["windows_version"])):
         raise ValueError("invalid Windows version")
     for field in ("registry", "prerequisites"):
