@@ -13,7 +13,7 @@ The app itself is never modified, and every Wine fix comes with a small program 
 - **Exports match Windows.** Three RAW files exported to TIFF on the CPU were pixel-identical to the same machine's Windows install: 0 differing pixels.
 - **Fixes, not workarounds.** Thirteen Wine patches fix what the app trips over: colour profiles, file dialogs, input devices, helper windows and GPU-drawn windows. Each one has a repro program in `repro/`.
 - **Pinned and checked.** Setup downloads one pinned GE-Proton release, checks its published SHA-512 and refuses anything that does not match.
-- **Open to build on.** The generic parts live in `core/`, so the same layer can carry other Windows apps through their own profile.
+- **Open to build on.** The generic parts live in `core/`, so the same layer can carry other Windows apps through their own profile (`--profile`).
 
 ```console
 $ ./setup "Capture One installer.exe"
@@ -113,9 +113,9 @@ Give setup the path to the installer you downloaded, for example:
 ./setup ~/Downloads/<the Capture One installer>.exe
 ```
 
-Setup takes about six minutes and prints one line per step, ending with `prefix: complete`. It runs the Capture One installer silently, so no installer window appears. Running setup again is safe: finished steps are checked and skipped.
+Setup takes about six minutes. It ends each step with a line like the ones at the top of this page, prints some details in between, and is done at `prefix: complete`. It runs the Capture One installer silently, so no installer window appears. Running setup again is safe: finished steps are checked and skipped.
 
-![Setup, step by step, drawn as a darkroom test strip: fetch 38.5 s (upstream runner), build 59 s, assemble 0.3 s, build-unix 68.9 s and assemble-unix 0.4 s (Halation's Wine fixes), prefix 164.6 s (your installer, in a new prefix); 335 s in all.](docs/setup.svg)
+![Setup, step by step, drawn as a darkroom test strip: fetch 38.5 s (upstream runner), build 59 s, assemble 0.3 s, build-unix 68.9 s and assemble-unix 0.4 s (Halation's Wine fixes), prefix 164.6 s (your installer, in a new prefix); about 332 s in all.](docs/setup.svg)
 
 ### 5. Start Capture One
 
@@ -247,7 +247,7 @@ Halation is meant to be built on. Branches, fixes, profiles for other apps and p
 
 - **Test it on your machine.** A run on another distribution, desktop or GPU is the most useful report right now.
 - **Fix a Wine bug.** Add the patch with a repro program that shows the bug on its own, and a test.
-- **Bring another app.** `core/` is generic; a new app needs only its own profile.
+- **Bring another app.** `core/` is generic; a new app needs its own profile, named with `--profile`.
 
 ## Layout
 
