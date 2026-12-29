@@ -5,6 +5,7 @@
 Look for the words your terminal printed.
 
 - **`missing required tools: ...`**: install the tools it names ([step 2](install.md#2-install-the-build-tools)), then run setup again.
+- **`/lib/ld-linux.so.2: could not open`** in `pfx/.setup.log`, after `prefix: failed`: the 32-bit C library is missing. On Fedora, `sudo dnf install glibc.i686`, delete the unfinished `pfx` folder and run setup again.
 - **`... remove <folder> before retrying`**: a folder no longer matches what setup built in it. Delete that folder, then run setup again. Never delete a finished prefix (`pfx`) for this.
 - **`... was left as it is: ...`**: keep the folder. The text after the colon is the reason, for example that the app is open or an update is not finished. If the app no longer starts, open an issue before removing anything.
 - **`a local installer file is required`**: the path after `./setup` must point to the installer `.exe`.
