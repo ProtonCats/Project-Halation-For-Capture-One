@@ -10,9 +10,9 @@ Halation installs the Windows version of Capture One on a Linux desktop and patc
 
 The project is at an early stage and has had little testing outside the maintainer's computer.
 
-[Installation](#installation) · [Status](#status) · [Support](#support) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [Status](#status) · [Support](#support) · [Contributing](CONTRIBUTING.md)
 
-## Installation
+## Install
 
 Requirements:
 
