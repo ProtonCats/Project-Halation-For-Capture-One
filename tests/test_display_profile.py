@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,6 +70,11 @@ class Parsers(unittest.TestCase):
     def test_xprop_bytes(self):
         self.assertEqual(dp.xprop_profile("_ICC_PROFILE = 0, 0, 12, 255"), bytes([0, 0, 12, 255]))
         self.assertIsNone(dp.xprop_profile("_ICC_PROFILE:  no such atom on any window."))
+
+    def test_xprop_values_that_are_no_bytes_are_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            dp.xprop_profile("_ICC_PROFILE = 1, 256")
+        self.assertIn("is not an ICC profile", said.getvalue())
 
     def test_display_indices_only_the_display_class(self):
         self.assertEqual(dp.display_indices(SYSTEM_REG), ["0000", "0001"])
@@ -179,6 +185,53 @@ class ProfileOperations(unittest.TestCase):
         self.command.assert_not_called()
         fallback.write_bytes(self.data)
         self.assertEqual(dp.link(self.args), 0)
+
+    def test_a_link_in_the_way_of_the_profile_is_refused_without_a_write_outside(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        dest = self.prefix / dp.COLOUR_DIR / self.profile.name
+        fallback = dest.with_name(f"{dest.stem}-{hashlib.sha256(self.data).hexdigest()[:8]}{dest.suffix}")
+        for link, target in ((dest, outside / "new.icc"), (dest.parent, outside), (self.prefix / "drive_c/windows", outside),
+                             (fallback, outside / "new.icc")):
+            with self.subTest(link=link):
+                shutil.rmtree(self.prefix / "drive_c", ignore_errors=True)
+                link.parent.mkdir(parents=True)
+                if link == fallback:
+                    dest.write_bytes(b"other")
+                link.symlink_to(target)
+                with self.assertRaises(SystemExit) as stop:
+                    dp.link(self.args)
+                self.assertEqual(stop.exception.code, 2)
+                self.assertEqual(list(outside.iterdir()), [])
+                self.command.assert_not_called()
+
+    def test_a_prefix_without_a_registry_file_is_named_in_one_line(self):
+        for name in ("user.reg", "system.reg"):
+            path = self.prefix / name
+            text = path.read_text()
+            path.unlink()
+            for argv in (["show", "--prefix", str(self.prefix)],
+                         ["link", "--runner", str(self.runner), "--prefix", str(self.prefix), "--profile", str(self.profile)]):
+                with self.subTest(name=name, command=argv[0]), contextlib.redirect_stderr(io.StringIO()) as said, \
+                        self.assertRaises(SystemExit) as stop:
+                    dp.main(argv)
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn(f"has no {name}; create the prefix first", said.getvalue())
+            path.write_text(text)
+        self.command.assert_not_called()
+
+    def test_what_cannot_be_read_ends_in_one_line(self):
+        with patch.object(dp, "show", side_effect=PermissionError(13, "Permission denied")), \
+                contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as stop:
+            dp.main(["show", "--prefix", str(self.prefix)])
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("display_profile.py: [Errno 13] Permission denied", said.getvalue())
+
+    def test_a_registry_with_crlf_keeps_its_profiles(self):
+        path = self.prefix / "user.reg"
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertEqual(dp.link(self.args), 0)
+        self.assertEqual(self.command.call_args_list[0].args[0][-2], "Old.icc\\0Display Profile.icc")
 
     def test_existing_profile_with_different_bytes_is_retained(self):
         dest = self.prefix / dp.COLOUR_DIR / self.profile.name
