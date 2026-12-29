@@ -49,6 +49,7 @@ namespace Probes
             int makers = 2, lookers = 2, seconds = 20, stall = 3000, code = 1;
             try
             {
+                Probe.Begin(Name); // first, so that the result of a wrong argument names itself too
                 for (int i = 0; i < args.Length; i++)
                 {
                     if (i + 1 == args.Length) throw new ArgumentException("missing option value");
@@ -62,7 +63,6 @@ namespace Probes
                 }
                 if (makers is < 0 or > 32 || lookers is < 0 or > 32 || seconds is < 1 or > 600 || stall is < 500 or > 60000)
                     throw new ArgumentException("value out of range");
-                Probe.Begin(Name);
                 Probe.Result["makers"] = makers;
                 Probe.Result["lookers"] = lookers;
                 Run(makers, lookers, seconds, stall);

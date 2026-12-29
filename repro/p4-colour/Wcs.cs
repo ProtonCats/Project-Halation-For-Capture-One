@@ -48,13 +48,14 @@ namespace Probes
                 {
                     try
                     {
-                        Probe.Result["associate"] = new Dictionary<string, object>
-                        {
-                            ["systemWide"] = Result(WcsAssociateColorProfileWithDevice(SystemWide, Srgb, key)),
-                            ["currentUser"] = Result(WcsAssociateColorProfileWithDevice(CurrentUser, Srgb, key)),
-                        };
+                        Probe.Result["associate"] = saved.Count == 0 ? "skipped: the monitor has no class key, so nothing could be restored"
+                            : new Dictionary<string, object>
+                            {
+                                ["systemWide"] = Result(WcsAssociateColorProfileWithDevice(SystemWide, Srgb, key)),
+                                ["currentUser"] = Result(WcsAssociateColorProfileWithDevice(CurrentUser, Srgb, key)),
+                            };
                     }
-                    catch (Exception ex) // Wine's unimplemented stub surfaces as SEHException, not EntryPointNotFoundException
+                    catch (Exception ex) when (ex is SEHException or EntryPointNotFoundException) // Wine's stub gives the first
                     {
                         Probe.Result["associate"] = "api missing (" + ex.GetType().Name + "); registry: " + WriteAssociation(saved);
                     }
@@ -65,7 +66,7 @@ namespace Probes
                 {
                     RestoreAssociation(saved, errors);
                 }
-                Probe.Result["disassociate"] = "prior registry values restored; see errors";
+                Probe.Result["disassociate"] = errors.Count == 0 ? "prior registry values restored" : "not all prior registry values restored; see errors";
                 Probe.Result["afterDisassociate"] = AppChain(key);
             }
             catch (Exception ex)
@@ -172,6 +173,7 @@ namespace Probes
             public string Path;
             public object Value;
             public RegistryValueKind Kind;
+            public List<string> Absent; // the key and those above it that did not exist, the deepest first
         }
 
         static List<AssociationValue> SaveAssociation(string deviceKey)
@@ -181,7 +183,10 @@ namespace Probes
             if (deviceKey == null || !deviceKey.StartsWith(machine, StringComparison.OrdinalIgnoreCase))
                 return saved;
             string classPath = deviceKey.Substring(machine.Length);
-            string sub = classPath.Substring(classPath.IndexOf("Class\\", StringComparison.OrdinalIgnoreCase) + 6);
+            int at = classPath.IndexOf("Class\\", StringComparison.OrdinalIgnoreCase);
+            if (at < 0)
+                return saved;
+            string sub = classPath.Substring(at + 6);
             string userPath = @"Software\Microsoft\Windows NT\CurrentVersion\ICM\ProfileAssociations\Display\" + sub;
             foreach (var (root, path) in new[] { (Microsoft.Win32.Registry.LocalMachine, classPath), (Microsoft.Win32.Registry.CurrentUser, userPath) })
                 using (var key = root.OpenSubKey(path))
@@ -191,9 +196,22 @@ namespace Probes
                     {
                         Root = root, Path = path, Value = value,
                         Kind = value == null ? RegistryValueKind.Unknown : key.GetValueKind("ICMProfile"),
+                        Absent = AbsentKeys(root, path),
                     });
                 }
             return saved;
+        }
+
+        static List<string> AbsentKeys(RegistryKey root, string path)
+        {
+            var absent = new List<string>();
+            for (; path.Length > 0; path = path.Substring(0, Math.Max(path.LastIndexOf('\\'), 0)))
+                using (var key = root.OpenSubKey(path))
+                {
+                    if (key != null) break;
+                    absent.Add(path);
+                }
+            return absent;
         }
 
         static string WriteAssociation(List<AssociationValue> saved)
@@ -219,6 +237,12 @@ namespace Probes
                         {
                             key.SetValue("ICMProfile", saved.Value, saved.Kind);
                         }
+                    }
+                    foreach (string path in saved.Absent)
+                    {
+                        using (var key = saved.Root.OpenSubKey(path))
+                            if (key == null || key.ValueCount > 0 || key.SubKeyCount > 0) continue;
+                        saved.Root.DeleteSubKey(path, false);
                     }
                 }
                 catch (Exception ex)
@@ -279,8 +303,5 @@ namespace Probes
 
         [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool WcsAssociateColorProfileWithDevice(uint scope, string profile, string device);
-
-        [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool WcsDisassociateColorProfileFromDevice(uint scope, string profile, string device);
     }
 }

@@ -50,18 +50,20 @@ def churn(display, cycles, gap, alive=lambda: True):
                 break
             name = f"churn{os.getpid()}x{i}"
             xinput(display, "create-master", name)
-            r = xinput(display, "list", "--id-only", f"{name} XTEST pointer")
-            if r.returncode or not r.stdout.strip().isdigit():
-                continue
-            dev = int(r.stdout.strip())
-            xinput(display, "reattach", str(dev), "Virtual core pointer")
-            handle = xi.XOpenDevice(dpy, dev)
-            if handle:
-                for press in (1, 0):
-                    xtst.XTestFakeDeviceButtonEvent(dpy, handle, 1, press, None, 0, 0)
-                xi.XCloseDevice(dpy, handle)
-            x11.XFlush(dpy)
-            xinput(display, "remove-master", f"{name} pointer")
+            try:
+                r = xinput(display, "list", "--id-only", f"{name} XTEST pointer")
+                if r.returncode or not r.stdout.strip().isdigit():
+                    continue
+                dev = int(r.stdout.strip())
+                xinput(display, "reattach", str(dev), "Virtual core pointer")
+                handle = xi.XOpenDevice(dpy, dev)
+                if handle:
+                    for press in (1, 0):
+                        xtst.XTestFakeDeviceButtonEvent(dpy, handle, 1, press, None, 0, 0)
+                    xi.XCloseDevice(dpy, handle)
+                x11.XFlush(dpy)
+            finally:  # also when the lookup failed: a master that stays makes the list longer with every cycle
+                xinput(display, "remove-master", f"{name} pointer")
             done = i + 1
             time.sleep(gap)
     finally:
