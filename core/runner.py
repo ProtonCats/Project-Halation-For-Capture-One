@@ -221,6 +221,7 @@ def prepare(pins, work, env, log):
         run(["git", "clone", "-q", "--depth", "1", "--branch", pins["ge_tag"], "--no-recurse-submodules",
              pins["ge_url"], str(ge)], env=env)
     run(["git", "checkout", "-q", "-f", pins["wine_commit"]], cwd=wine, env=env)
+    run(["git", "clean", "-q", "-fdx"], cwd=wine, env=env)  # files that patches of an earlier try added
     run(["git", "revert", "--no-commit", pins["wine_revert"]], cwd=wine, env=env, log=log)
     run(["autoconf", "-f"], cwd=wine, env=env, log=log)
     run(["autoheader", "-f"], cwd=wine, env=env, log=log)
@@ -231,6 +232,12 @@ def prepare(pins, work, env, log):
     run(["tools/make_specfiles"], cwd=wine, env=env, log=log)
     marker.write_text(identity + "\n")
     return wine, staging, ge
+
+
+def unpatched(work):
+    """Have the sources prepared again unless every patch is in them: one that failed leaves the ones before it applied."""
+    if not (work / ".patched").exists():
+        (work / ".prepared").unlink(missing_ok=True)
 
 
 def our_patches():
@@ -345,6 +352,8 @@ def build(args):
     pins = json.loads(pins_bytes)
     log = work / "build.log"
     env, ar = check_tools(work)
+    check_identity(work / ".prepared", patch_identity(json.dumps(pins).encode(), []))
+    unpatched(work)
     wine, staging, ge = prepare(pins, work, env, log)
     dlls = sorted({d for _, ds in patches for d in ds})
     unknown = [d for d in dlls if d not in pins["base_patches"]]
@@ -629,6 +638,8 @@ def build_unix(args):
     work.mkdir(parents=True, exist_ok=True)
     log = work / "build.log"
     env, _ = check_tools(work)
+    check_identity(work / ".prepared", identity)
+    unpatched(work)
     wine = prepare_unix(pins, work, env, log, identity)
     if not (work / ".patched").exists():
         for patch, _ in patches:

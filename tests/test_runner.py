@@ -100,6 +100,31 @@ class PatchedIdentity(Sandbox):
         self.assertEqual(self.marker.read_bytes(), marker)
         self.assertEqual(self.applied.read_bytes(), b"patch bytes")
 
+    def test_a_patch_that_failed_has_the_sources_prepared_again(self):
+        record, prepared = self.work / ".prepared", []
+        pins = json.loads(self.pins.read_text())
+        def prepare(*args):
+            if not record.exists():
+                prepared.append(1)
+                self.applied.write_bytes(b"")
+                record.write_text(runner.patch_identity(json.dumps(pins).encode(), []) + "\n")
+            return self.work, self.work, self.work
+        good, second = self.patch, self.work / "0002.patch"
+        second.write_bytes(b" and more")
+        def apply(path, *args):
+            if path == second and len(prepared) == 1:
+                raise SystemExit("failed (1): git apply")
+            self.applied.write_bytes(self.applied.read_bytes() + path.read_bytes())
+        with patch.object(runner, "our_patches", return_value=[(good, ["mscms"]), (second, ["mscms"])]), \
+                patch.object(runner, "prepare", side_effect=prepare), patch.object(runner, "apply", side_effect=apply):
+            with self.assertRaisesRegex(SystemExit, "git apply"):
+                runner.build(self.args)
+            self.assertFalse(self.marker.exists())
+            self.build_to_marker()
+            self.assertEqual((self.applied.read_bytes(), len(prepared)), (b"patch bytes and more", 2))
+            self.build_to_marker()
+            self.assertEqual((self.applied.read_bytes(), len(prepared)), (b"patch bytes and more", 2))
+
     def test_changed_inputs_and_empty_marker_refused_without_preparation(self):
         self.build_to_marker()
         originals = [p.read_bytes() for p in (self.pins, self.patch, self.marker)]
