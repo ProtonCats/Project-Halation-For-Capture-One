@@ -34,6 +34,7 @@ else:
 
 HERE = Path(__file__).resolve().parent
 MARKER = ".runner.json"
+LOADERS = ("WINE", "PROTON", "UMU", "DXVK", "STEAM_COMPAT_")  # how the settings of what starts the program begin
 
 
 def die(msg, code=2):
@@ -79,6 +80,15 @@ def forward_ok(prefix, stamp):
     return history is None or history["stamp"] <= stamp
 
 
+def sync(folder):
+    """Flush a folder, so that a file replaced in it stays replaced."""
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
 def record_runner(prefix, stamp, name):
     marker = Path(prefix) / MARKER
     if marker.is_symlink():
@@ -97,9 +107,12 @@ def record_runner(prefix, stamp, name):
         try:
             with os.fdopen(fd, "w") as out:
                 out.write(json.dumps({"stamp": stamp, "runner": name}) + "\n")
+                out.flush()
+                os.fsync(out.fileno())  # an empty marker after a power cut would refuse the whole prefix
             if marker.is_symlink():
                 die("runner marker must not be a symlink")
             os.replace(tmp, marker)
+            sync(marker.parent)
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
@@ -137,9 +150,9 @@ def noted_inf(prefix):
 
 
 def environment(runner, prefix, wined3d=False, base=None):
-    """The environment for umu-run: inherited Wine, Proton, umu and DXVK settings dropped, ours set."""
+    """The environment for umu-run: inherited settings of the loaders dropped, ours set."""
     env = {k: v for k, v in (base if base is not None else os.environ).items()
-           if not k.startswith(("WINE", "PROTON", "UMU", "DXVK"))}
+           if not k.startswith(LOADERS)}
     env.update(WINEPREFIX=str(prefix), PROTONPATH=str(runner), GAMEID="umu-default", UMU_RUNTIME_UPDATE="0",
                VKD3D_SHADER_CACHE_PATH=str(prefix))
     if wined3d:
@@ -152,7 +165,7 @@ def validate_environment(values):
         raise ValueError("environment must be an object")
     for name, value in values.items():
         if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", name) \
-                or name.startswith(("WINE", "PROTON", "UMU", "DXVK", "STEAM_COMPAT_")) \
+                or name.startswith(LOADERS) \
                 or name in set(environment("", "", base={})) | {"PATH", "LD_PRELOAD", "LD_LIBRARY_PATH"}:
             raise ValueError("invalid or reserved environment name")
         if not isinstance(value, str) or "\0" in value:
@@ -300,9 +313,10 @@ def run(a):
             if watch:
                 cmp = subprocess.run([sys.executable, str(HERE / "treehash.py"), "compare", watch, str(manifest)],
                                      capture_output=True, text=True)
-                now = peversion.program_version(watch, program)[0] if program and cmp.returncode == 1 else None
-                if cmp.returncode:
-                    print(cmp.stdout, end="", file=sys.stderr)
+                print(cmp.stdout, cmp.stderr, sep="", end="", file=sys.stderr)
+                if cmp.returncode not in (0, 1) or cmp.returncode and not cmp.stdout:  # no list of changes: it failed
+                    die(f"could not check {watch} after the run, so whether it changed is not known")
+                now = peversion.program_version(watch, program)[0] if program and cmp.returncode else None
                 if version and now and peversion.parts(now) > peversion.parts(version):
                     print(f"the app updated itself: {version} to {now} ({len(cmp.stdout.splitlines())} changes, listed above); "
                           "the next setup checks its folder and records it", file=sys.stderr)
@@ -334,7 +348,12 @@ def main(argv):
     a.program = argv[cut + 1:]
     if a.cmd in ("create", "run") and not a.runner:
         die(f"{a.cmd} needs --runner")
-    return {"create": create, "run": run, "status": status}[a.cmd](a)
+    try:
+        return {"create": create, "run": run, "status": status}[a.cmd](a)
+    except subprocess.TimeoutExpired as error:
+        die(f"timed out ({error.timeout}s): {' '.join(map(str, error.cmd))}")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        die(str(error))
 
 
 if __name__ == "__main__":

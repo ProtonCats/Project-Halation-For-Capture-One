@@ -212,16 +212,7 @@ def write_marker(prefix, record):
     if marker.is_file() and not marker.is_symlink():
         replace_file(prefix / PREVIOUS, marker.read_bytes())
     replace_file(marker, (json.dumps(record) + "\n").encode())
-    sync(prefix)
-
-
-def sync(folder):
-    """Flush a folder, so that a file replaced in it stays replaced."""
-    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(handle)
-    finally:
-        os.close(handle)
+    px.sync(prefix)
 
 
 def parsed_record(prefix, path):
@@ -250,7 +241,7 @@ def recover_marker(prefix):
     except UNREADABLE:
         refuse(prefix, f"its record {MARKER} is missing and the one before it, {PREVIOUS}, cannot be read")
     replace_file(marker, data)
-    sync(prefix)
+    px.sync(prefix)
     print(f"{MARKER} was missing; the record before it is back from {PREVIOUS}", flush=True)
     return True
 

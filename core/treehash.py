@@ -49,18 +49,18 @@ def snapshot(root):
         raise NotADirectoryError(f"not a directory: {root}")
     out = [_entry(root, ".")]
 
-    def walk(d, prefix):
-        with os.scandir(d) as it:
-            names = sorted(x.name for x in it)
+    waiting = [(root, "")]  # a list, not calls: a tree may be deeper than the interpreter's limit
+    while waiting:
+        folder, prefix = waiting.pop()
+        with os.scandir(folder) as it:
+            names = [x.name for x in it]
         for name in names:
-            path = os.path.join(d, name)
-            rel = prefix + name
-            e = _entry(path, rel)
+            path = os.path.join(folder, name)
+            e = _entry(path, prefix + name)
             out.append(e)
             if e["type"] == "dir":
-                walk(path, rel + "/")
+                waiting.append((path, prefix + name + "/"))
 
-    walk(root, "")
     files = [e for e in out if e["type"] == "file"]
     # Reading dominates on a cold cache, and reads and hashing both release the interpreter lock.
     with ThreadPoolExecutor(WORKERS) as pool:
@@ -101,7 +101,7 @@ def main(argv=None):
         with open(manifest) as f:
             entries = [json.loads(line) for line in f if line.strip()]
         lines = compare(root, entries)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     for line in lines:

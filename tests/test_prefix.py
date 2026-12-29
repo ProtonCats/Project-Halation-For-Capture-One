@@ -131,6 +131,18 @@ class Prefix(unittest.TestCase):
                 self.assertEqual(victim.read_bytes(), contents)
                 self.assertEqual(list(prefix.iterdir()), [marker])
 
+    def test_the_marker_and_its_folder_are_flushed(self):
+        with tempfile.TemporaryDirectory(dir=REPO) as directory:
+            synced, real = [], os.fsync
+            def fsync(fd):
+                synced.append(os.readlink(f"/proc/self/fd/{fd}"))
+                return real(fd)
+            with patch.object(px.os, "fsync", side_effect=fsync):
+                px.record_runner(Path(directory), 100, "initial")
+            self.assertEqual(len(synced), 2)
+            self.assertTrue(Path(synced[0]).name.startswith(px.MARKER + "-"))
+            self.assertEqual(synced[1], directory)
+
     def test_marker_publication_failure_preserves_history_and_cleans_temporary_file(self):
         with tempfile.TemporaryDirectory(dir=REPO) as directory:
             prefix = Path(directory)
@@ -200,7 +212,10 @@ class Prefix(unittest.TestCase):
 
     def test_environment_drops_inherited_wine_settings(self):
         env = px.environment(Path("/r"), Path("/p"), base={"WINEDEBUG": "+all", "PROTON_USE_WINED3D": "1",
-                                                          "DXVK_HUD": "1", "HOME": "/h"})
+                                                          "DXVK_HUD": "1", "HOME": "/h",
+                                                          "STEAM_COMPAT_DATA_PATH": "/other",
+                                                          "STEAM_COMPAT_CLIENT_INSTALL_PATH": "/steam"})
+        self.assertFalse([name for name in env if name.startswith("STEAM_COMPAT_")])
         self.assertEqual(env["HOME"], "/h")
         self.assertNotIn("WINEDEBUG", env)
         self.assertNotIn("DXVK_HUD", env)
@@ -334,6 +349,34 @@ class Prefix(unittest.TestCase):
         self.assertEqual(launch.args[0], ["umu-run", "sample.exe", "a b"])
         self.assertEqual(launch.kwargs["env"]["UMU_RUNTIME_UPDATE"], "0")
         self.assertIn("changed sample.dll sha256", self.stderr.getvalue())
+
+    def test_a_check_that_failed_is_not_called_a_change(self):
+        self.make_ready()
+        self.args.watch = str(self.root / "install")
+        for result in (subprocess.CompletedProcess([], 2, stdout="", stderr="error: [Errno 13] Permission denied\n"),
+                       subprocess.CompletedProcess([], 1, stdout="", stderr="Traceback\n"),
+                       subprocess.CompletedProcess([], -9, stdout="", stderr="")):
+            with self.subTest(code=result.returncode):
+                self.stderr.truncate(0)
+                self.stderr.seek(0)
+                self.command.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0), result]
+                with patch.object(px.tempfile, "tempdir", str(self.root)), self.assertRaises(SystemExit) as exc:
+                    px.run(self.args)
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn(f"{result.stderr}prefix.py: could not check {self.args.watch} after the run", self.stderr.getvalue())
+                self.assertNotIn("changed during the run", self.stderr.getvalue())
+
+    def test_the_command_line_ends_in_one_line(self):
+        for error, said in ((PermissionError(13, "Permission denied", "system.reg"), "[Errno 13] Permission denied"),
+                            (subprocess.TimeoutExpired(["umu-run", "wineboot", "-u"], 900), "timed out (900s): umu-run wineboot -u")):
+            for command, extra in (("status", []), ("create", ["--runner", "r"]), ("run", ["--runner", "r", "--", "a.exe"])):
+                with self.subTest(command=command, error=type(error).__name__), patch.object(px, command, side_effect=error), \
+                        self.assertRaises(SystemExit) as stop:
+                    self.stderr.truncate(0)
+                    self.stderr.seek(0)
+                    px.main([command, "--prefix", str(self.root), *extra])
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn("prefix.py: " + said, self.stderr.getvalue())
 
     def test_failed_snapshot_prevents_launch(self):
         self.make_ready()

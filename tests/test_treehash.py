@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -110,6 +111,18 @@ class TreeHashTest(unittest.TestCase):
         self.assertEqual(run("compare", self.root, self.manifest), (0, []))
 
     @unittest.skipIf(os.geteuid() == 0, "root reads mode 000 files")
+    def test_a_tree_deeper_than_the_recursion_limit_is_compared(self):
+        folder = self.root
+        for _ in range(sys.getrecursionlimit() + 200):
+            folder = folder / "d"
+            os.mkdir(folder)
+        self.addCleanup(shutil.rmtree, self.root / "d", ignore_errors=True)
+        self.assertEqual(run("snapshot", self.root, self.manifest)[0], 0)
+        self.assertEqual(run("compare", self.root, self.manifest), (0, []))
+        (folder / "new").write_text("x")
+        code, lines = run("compare", self.root, self.manifest)
+        self.assertEqual((code, len(lines), lines[0][-6:]), (1, 1, "/d/new"))
+
     def test_unreadable_file_is_an_error(self):
         p = self.root / "readme.txt"
         os.chmod(p, 0)
