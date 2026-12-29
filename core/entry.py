@@ -302,6 +302,7 @@ def setup_main(argv=None):
         live = RunnerSet(data, base, pins)
         with rebuild.lock(data):
             rebuild.recover(data)
+            profiles.recover_marker(pfx)  # before the runner: by the record it is known not to be older than the last one
             run_steps([("fetch", base, fetched, runner.main, ["fetch", "--pins", str(PINS), "--dest", str(base.parent)])])
             if live.current():
                 for name, seconds in live.checked:
@@ -309,7 +310,6 @@ def setup_main(argv=None):
                 rebuild.discard(data)
             else:
                 renew(data, live, pfx)
-            profiles.recover_marker(pfx)
             run_steps([("prefix", pfx, applied, profiles.main,
                         ["apply", "--profile", str(PROFILE), "--runner", str(live.assembled), "--prefix", str(pfx),
                          "--installer", str(installer)])])

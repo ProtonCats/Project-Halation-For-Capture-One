@@ -328,6 +328,17 @@ class Entry(unittest.TestCase):
         self.assertEqual(self.ran, [])
         self.assertTrue(program.is_file())
 
+    def test_a_lost_record_does_not_let_an_older_runner_in(self):
+        pfx, program = self.finished()
+        (pfx / en.profiles.MARKER).rename(pfx / en.profiles.PREVIOUS)
+        (pfx / ".runner.json").write_text(json.dumps({"stamp": 900, "runner": "Release-9"}))
+        self.new_patch()
+        before = self.runner_bytes()
+        self.forbid_work = True
+        self.assertEqual(self.setup(), 2)
+        self.assertIn("was last used by Release-9, newer than Release-1", self.stderr.getvalue())
+        self.assertEqual(self.runner_bytes(), before)
+
     def test_a_lost_record_never_names_the_prefix_for_removal_while_an_unreadable_one_is_beside_it(self):
         pfx, program = self.finished()
         (pfx / en.profiles.MARKER).rename(pfx / en.profiles.PREVIOUS)
