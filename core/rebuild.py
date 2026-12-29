@@ -55,10 +55,16 @@ def check_parents(data):
         own(data / STAGING / OLD)
 
 
+def blank(staging):
+    """Whether staging holds nothing but what a journal that was never finished leaves: setup was stopped right there."""
+    return staging.is_dir() and not staging.is_symlink() and all(
+        path.name.startswith(profiles.TEMPORARY) and path.is_file() and not path.is_symlink() for path in staging.iterdir())
+
+
 def state(data):
-    """The journal of the staging folder, None when there is no staging folder."""
+    """The journal of the staging folder, None when there is no staging folder or an empty one."""
     staging = data / STAGING
-    if not os.path.lexists(staging):
+    if not os.path.lexists(staging) or blank(staging):
         return None
     own(staging)
     try:
@@ -96,9 +102,21 @@ def settled(data):
 
 
 def discard(data):
-    """Delete the staging folder, with whatever old folders were moved into it."""
+    """Delete the staging folder, with whatever old folders were moved into it.
+
+    The journal goes last: until then a delete that was cut short is known as setup's own and is taken up again.
+    """
+    staging = data / STAGING
     if settled(data):
-        shutil.rmtree(data / STAGING)
+        for path in staging.iterdir():
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            elif path.name != JOURNAL:
+                path.unlink()
+        (staging / JOURNAL).unlink()
+        staging.rmdir()
+    elif os.path.lexists(staging):
+        shutil.rmtree(staging)
 
 
 def clear(data, name):

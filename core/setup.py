@@ -53,6 +53,7 @@ else:
 
 MARKER = ".setup.json"
 PREVIOUS = ".setup.json.previous"
+TEMPORARY = ".setup-"  # how a file that is being written is named until it takes its place
 INTERRUPTED = "if an update was interrupted, start the app, let it finish, close the app and run setup again"
 UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)  # what a damaged record raises
 INSTALLER_RETRIES = 1
@@ -193,7 +194,7 @@ def unchanged(path, before):
 
 def replace_file(path, data):
     """Put data at path in one step that survives a power cut."""
-    fd, temp = tempfile.mkstemp(prefix=".setup-", dir=path.parent)
+    fd, temp = tempfile.mkstemp(prefix=TEMPORARY, dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
