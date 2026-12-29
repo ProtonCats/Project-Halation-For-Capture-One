@@ -11,13 +11,15 @@ environment={NAME: "value"} optionally adds launch variables; uppercase names ca
 override runner or loader settings (see prefix.validate_environment). Values are strings.
 installer_args=[], install_dir="drive_c/Program Files/Example". Only install_dir is
 required; optional program is relative inside install_dir without "..".
-Other collections default empty. Prerequisite args must supply silent switches.
+Other collections default empty. Prerequisite args must not be empty:
+they are for the silent switches, which setup cannot tell from any other argument.
 Registry data is a string or integer; null deletes the named value. Registry keys must
 start with HKCU\\Software\\Wine\\ or HKCU\\Software\\Microsoft\\Avalon.Graphics.
-Prerequisites use HTTPS; redirects must also be listed in the profile.
+Prerequisites use HTTPS, also after a redirect; the SHA-256 decides whether the file is used.
 Profiles cannot supply installer URLs or authentication/licensing directives.
-All prerequisites are verified before prefix creation. Only the installer may create
-an absent install_dir; no step may change an existing one. Completed profiles are
+All prerequisites are verified before prefix creation. An absent install_dir may be made by
+the prefix creation (drive_c/Program Files) or the installer, which may also fill the one the
+creation made; no step may change one that was there before. Completed profiles are
 recorded in .setup.json, the record before in .setup.json.previous, which takes the place
 of a missing .setup.json. A changed profile is
 applied to the existing prefix: its registry values, overrides, Windows version and new
@@ -132,14 +134,13 @@ def load_profile(raw):
         if AUTH.search(name):
             raise ValueError("authentication and licensing directives are forbidden")
         names.add(name)
-        url = urllib.parse.urlsplit(text(item["url"]))
-        if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
+        if not https(text(item["url"])) or urllib.parse.urlsplit(item["url"]).fragment:
             raise ValueError("prerequisite URLs must be HTTPS without credentials or fragments")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", text(item["sha256"])):
             raise ValueError("each prerequisite needs a SHA-256")
         item["sha256"] = item["sha256"].lower()
         if not arguments(item["args"]):
-            raise ValueError("prerequisite args must include silent switches")
+            raise ValueError("prerequisite args must not be empty; name the installer's silent switches")
     for item in profile["registry"]:
         if not isinstance(item, dict) or set(item) != {"key", "name", "type", "data"}:
             raise ValueError("invalid registry fields")
@@ -399,8 +400,8 @@ def filled(record, install, profile):
     return {"shape": shape(profile), "prerequisites": recorded(profile["prerequisites"]), **record}
 
 
-def guarded(prefix, relative, action, allow_creation=False, record=None):
-    """Run a step and refuse any change of the install folder. With a record its tree is what the folder must be, and
+def guarded(prefix, relative, action, allow_creation=False, record=None, fill=False):
+    """Run a step and refuse any change of the install folder, unless the step is to fill it. With a record its tree is what the folder must be, and
     a change is remembered there, so that the next setup does not take it for the app's own update."""
     path = install_path(prefix, relative)
     before = record["install_tree"] if record else snapshot(path)
@@ -410,7 +411,7 @@ def guarded(prefix, relative, action, allow_creation=False, record=None):
         return action()
     finally:
         path = install_path(prefix, relative)
-        if not (allow_creation and before is None) and not unchanged(path, before):
+        if not fill and not (allow_creation and before is None) and not unchanged(path, before):
             note = ""
             if record:
                 try:
@@ -423,13 +424,17 @@ def guarded(prefix, relative, action, allow_creation=False, record=None):
             die(f"install folder changed during a Windows step{note}")
 
 
-class ProfileRedirect(urllib.request.HTTPRedirectHandler):
-    def __init__(self, allowed):
-        self.allowed = allowed
+def https(address):
+    url = urllib.parse.urlsplit(address)
+    return url.scheme == "https" and url.hostname and not url.username and not url.password
+
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect to HTTPS only. Where it leads cannot be listed: release hosts sign a new address each time."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if newurl not in self.allowed:
-            die("download redirect is not listed in the profile")
+        if not https(newurl):
+            die("a prerequisite download was redirected to an address without HTTPS")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -458,7 +463,7 @@ def prerequisites(items, cache):
         for directory in reversed(created):
             directory.mkdir()
         with tempfile.TemporaryDirectory(prefix=".setup-download-", dir=cache.parent) as tmp:
-            opener = urllib.request.build_opener(ProfileRedirect({item["url"] for item in items}))
+            opener = urllib.request.build_opener(SafeRedirect())
             staged = []
             for item, path in missing:
                 partial = Path(tmp) / path.name
@@ -482,7 +487,7 @@ def prerequisites(items, cache):
                 directory.rmdir()
 
 
-def windows(runner_dir, prefix, relative, action, allow_creation=False, record=None):
+def windows(runner_dir, prefix, relative, action, record=None, fill=False):
     """Guard a batch, bound every command, and wait for its server once."""
     env = px.environment(runner_dir, prefix)
     log = prefix / ".setup.log"
@@ -520,7 +525,7 @@ def windows(runner_dir, prefix, relative, action, allow_creation=False, record=N
             return action(step)
         finally:
             wait(env)
-    return guarded(prefix, relative, execute, allow_creation, record)
+    return guarded(prefix, relative, execute, record=record, fill=fill)
 
 
 def protected_install(prefix):
@@ -718,25 +723,29 @@ def apply(args):
     if args.dry_run:
         return 0
     paths = prerequisites(profile["prerequisites"], cache)
-    guarded(prefix, relative, lambda: px.create(args))
+    absent = not os.path.lexists(install)
+    guarded(prefix, relative, lambda: px.create(args), allow_creation=True)
     windows(runner_dir, prefix, relative, configure(profile, profile["prerequisites"], paths))
+    before = snapshot(install_path(prefix, relative))
     codes = []
     command = program(installer, profile["installer_args"])
     for attempt in range(INSTALLER_RETRIES + 1):
         start = time.monotonic()
         code = windows(runner_dir, prefix, relative,
-                       lambda step: step(command, check=False, timeout=INSTALLER_TIMEOUT), allow_creation=True)
+                       lambda step: step(command, check=False, timeout=INSTALLER_TIMEOUT), fill=absent)
         codes.append(code)
         print(f"installer attempt {attempt + 1}: exit {code} ({time.monotonic() - start:.1f}s)", flush=True)
         if code == 0:
             break
-        if os.path.lexists(install) or attempt == INSTALLER_RETRIES:
+        if snapshot(install) != before or attempt == INSTALLER_RETRIES:
             die(f"installer failed; exit codes: {', '.join(map(str, codes))}; "
                 f"remove the prefix folder {prefix} and run setup again")
         time.sleep(10)
     final = snapshot(install_path(prefix, relative))
     if final is None:
         die("installer did not create install_dir")
+    if final == before:
+        die("installer put nothing into install_dir")
     record = applied_record({"install_dir": relative, "install_tree": final, **written_over(runner_dir, prefix)}, profile, digest)
     write_marker(prefix, with_version(record, install, profile))
     print("profile applied; install folder recorded")

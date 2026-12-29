@@ -981,18 +981,66 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.reapply(), 0, self.errors.getvalue())
         self.assertEqual(st.px.runner_history(self.prefix), {"stamp": 300, "runner": "newer"})
 
+    def test_an_install_dir_that_the_prefix_creation_makes_is_filled_by_the_installer(self):
+        self.profile["install_dir"] = "drive_c/Program Files"
+        self.write_profile()
+        real = self.process
+        def process(cmd, **kwargs):
+            result = real(cmd, **kwargs)
+            if cmd[0] == "umu-run":
+                (self.install / "Common Files").mkdir(parents=True)
+            return result
+        with patch.object(st.px.subprocess, "run", side_effect=process):
+            self.assertEqual(self.apply(), 0, self.errors.getvalue())
+        paths = [entry["path"] for entry in json.loads(self.marker.read_text())["install_tree"]["entries"]]
+        self.assertEqual(paths, [".", "Common Files", "program.dll"])
+        self.assertEqual(self.apply(), 0, self.errors.getvalue())
+        self.assertIn("nothing changed", self.output.getvalue())
+
+    def test_a_step_before_the_installer_may_not_change_what_the_creation_made(self):
+        self.profile["install_dir"] = "drive_c/Program Files"
+        self.write_profile()
+        real = self.process
+        def process(cmd, **kwargs):
+            result = real(cmd, **kwargs)
+            if cmd[0] == "umu-run":
+                self.install.mkdir(parents=True)
+            elif cmd[1:2] == ["winecfg"]:
+                (self.install / "early").write_bytes(b"x")
+            return result
+        with patch.object(st.px.subprocess, "run", side_effect=process), \
+                self.assertRaisesRegex(SystemExit, "changed during a Windows step"):
+            self.apply()
+
+    def test_an_installer_that_leaves_the_made_folder_as_it_was_is_no_success(self):
+        self.profile["install_dir"] = "drive_c/Program Files"
+        self.write_profile()
+        real = self.process
+        def process(cmd, **kwargs):
+            if Path(cmd[-2] if len(cmd) > 2 else cmd[0]).name == "local.exe":
+                return subprocess.CompletedProcess(cmd, 0)
+            result = real(cmd, **kwargs)
+            if cmd[0] == "umu-run":
+                self.install.mkdir(parents=True)
+            return result
+        with patch.object(st.px.subprocess, "run", side_effect=process), \
+                self.assertRaisesRegex(SystemExit, "put nothing into install_dir"):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+
     def test_forward_only_rule_applies_before_downloads(self):
         self.prefix.mkdir()
         st.px.record_runner(self.prefix, 300, "newer")
         self.assert_pristine_refusal("forward only")
 
-    def test_unlisted_redirects_are_refused_and_listed_ones_followed(self):
-        handler = st.ProfileRedirect({self.url})
-        request = st.urllib.request.Request(self.url)
-        with self.assertRaisesRegex(SystemExit, "not listed"):
-            handler.redirect_request(request, None, 302, "redirect", {}, "https://elsewhere.invalid/runtime.exe")
-        followed = handler.redirect_request(request, None, 302, "redirect", {}, self.url)
-        self.assertEqual(followed.full_url, self.url)
+    def test_redirects_are_followed_to_https_only(self):
+        handler, request = st.SafeRedirect(), st.urllib.request.Request(self.url)
+        for address in ("http://elsewhere.invalid/runtime.exe", "ftp://elsewhere.invalid/runtime.exe", "https:///runtime.exe",
+                        "https://name:word@elsewhere.invalid/runtime.exe"):
+            with self.subTest(address=address), self.assertRaisesRegex(SystemExit, "without HTTPS"):
+                handler.redirect_request(request, None, 302, "redirect", {}, address)
+        signed = "https://elsewhere.invalid/runtime.exe?signature=once"
+        self.assertEqual(handler.redirect_request(request, None, 302, "redirect", {}, signed).full_url, signed)
         self.assertEqual(self.events, [])
 
     def test_program_is_relative_and_cannot_escape_install_dir(self):
