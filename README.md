@@ -14,9 +14,9 @@ Halation installs the Windows version of Capture One on your Linux desktop and r
 
 ## The difference between Windows and Linux
 
-![Three black pictures side by side, because nothing is left when one export is subtracted from the other.](docs/difference.svg)
+There is none in the exported picture: **0 of 103,629,312 pixels differ.**
 
-These are three RAW files, exported on Windows and again through Halation on the same computer, with one export subtracted from the other. Black means identical: **0 of 103,629,312 pixels differ.**
+We exported three RAW files on Windows, exported them again through Halation on the same computer, and compared every pixel.
 
 <sub>8-bit TIFF, processed on the CPU. Exports processed on the graphics card have not been compared.</sub>
 
