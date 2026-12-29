@@ -270,6 +270,7 @@ def setup_main(argv=None):
     parser = argparse.ArgumentParser(description="Prepare the pinned runner and apply the profile")
     parser.add_argument("installer")
     parser.add_argument("--data")
+    parser.add_argument("--profile", help="another app's profile.json; give each app its own --data")
     args = parser.parse_args(argv)
     try:
         missing = [name for name in runner.TOOLS + runner.UNIX_TOOLS + ["umu-run"] if not shutil.which(name)]
@@ -285,7 +286,8 @@ def setup_main(argv=None):
             raise ValueError("a local installer file is required")
         data = data_directory(args.data)
         pins = json.loads(PINS.read_bytes())
-        raw = PROFILE.read_bytes()
+        profile_file = Path(args.profile).resolve() if args.profile else PROFILE
+        raw = profile_file.read_bytes()
         profile, digest = profiles.load_profile(raw), hashlib.sha256(raw).hexdigest()
         base, pfx = data / "runners" / pins.get("ge_asset", pins["ge_tag"]), data / "pfx"
 
@@ -311,7 +313,7 @@ def setup_main(argv=None):
             else:
                 renew(data, live, pfx)
             run_steps([("prefix", pfx, applied, profiles.main,
-                        ["apply", "--profile", str(PROFILE), "--runner", str(live.assembled), "--prefix", str(pfx),
+                        ["apply", "--profile", str(profile_file), "--runner", str(live.assembled), "--prefix", str(pfx),
                          "--installer", str(installer)])])
         return 0
     except (OSError, ValueError, KeyError, TypeError, SystemExit) as exc:
@@ -344,13 +346,15 @@ def run_main(argv=None):
     boundary = argv.index("--") if "--" in argv else len(argv)
     parser = argparse.ArgumentParser(description="Launch the installed profile")
     parser.add_argument("--data")
+    parser.add_argument("--profile", help="the profile.json that setup was given")
     parser.add_argument("--display", choices=["x11", "wayland"], default="x11")
     parser.add_argument("--renderer", choices=["default", "wined3d"], default="default")
     parser.add_argument("--swap", action="store_true", help="let the program be swapped out")
     args = parser.parse_args(argv[:boundary])
     try:
         data = data_directory(args.data)
-        raw = PROFILE.read_bytes()
+        profile_file = Path(args.profile).resolve() if args.profile else PROFILE
+        raw = profile_file.read_bytes()
         profile = profiles.load_profile(raw)
         if not (data / "runners/patched").is_dir() and os.path.lexists(data / rebuild.STAGING):
             with rebuild.lock(data):  # setup was stopped in the middle of a switch
@@ -363,7 +367,7 @@ def run_main(argv=None):
             print("run: the host lists no OpenCL driver (/etc/OpenCL/vendors); image processing stays on the CPU",
                   file=sys.stderr)
         return prefix.main(["run", "--runner", str(data / "runners/patched"), "--prefix", str(data / "pfx"),
-                            "--profile", str(PROFILE), "--display", args.display,
+                            "--profile", str(profile_file), "--display", args.display,
                             *(["--opencl-vendors", str(vendors)] if vendors else []),
                             *(["--wined3d"] if args.renderer == "wined3d" else []),
                             *(["--swap"] if args.swap else []),

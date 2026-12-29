@@ -53,7 +53,7 @@ core/runner.py assemble --pins core/runner/ge-proton11-12.json --work /tmp/runne
     --base runners/GE-Proton11-12-x86_64 --out runners/patched
 ```
 
-`fetch` downloads the pinned release and its published SHA-512 checksum, verifies it, and installs it under `--dest` in a folder named for the tag. It refuses an existing folder or an unsafe archive and removes partial downloads on failure.
+`fetch` downloads the pinned release and its published SHA-512 checksum, verifies it, and installs it under `--dest` in a folder named for the downloaded file, such as `GE-Proton11-12-x86_64`. It refuses an existing folder or an unsafe archive and removes partial downloads on failure.
 
 Unix patches (the window drivers, `0006` to `0011`; `wined3d`, `0012`, which GE changes beyond what PE mode replays; `win32u`, `0013`) use a separate work directory and GE's full pinned Wine preparation. `./setup` builds and assembles the PE mode first, then overlays the Unix mode when required:
 
@@ -68,7 +68,7 @@ core/runner.py assemble --mode unix --pins core/runner/ge-proton11-12.json --wor
 
 **Pinned inputs.** The mode pins GE's prep script and source tree, staging, Wine, WineOpenXR tree and Vulkan XML bytes, and runs only GE's Wine preparation in a disposable checkout. It uses Job 17's `autoconf -f && autoheader -f` regeneration.
 
-**Outputs.** It builds `winex11.so`, `winex11.drv`, `winewayland.so`, `winewayland.drv`, `opencl.so` and `opencl.dll`, retaining dependency builds privately.
+**Outputs.** It builds `win32u.so`, `winex11.so`, `winex11.drv`, `winewayland.so`, `winewayland.drv`, `wined3d.dll`, `opencl.so` and `opencl.dll`, retaining dependency builds privately.
 
 **The OpenCL library.** GE ships `opencl.so` built without OpenCL. This Wine's `configure.ac` has no Linux check for the OpenCL library, so Unix mode passes `OPENCL_LIBS=-lOpenCL` to configure, and the build fails unless the new `opencl.so` imports `clGetPlatformIDs` from the loader.
 
@@ -80,7 +80,7 @@ core/runner.py assemble --mode unix --pins core/runner/ge-proton11-12.json --wor
 
 **Rebuilds.** Use a fresh work directory after changing mode, configure features, relevant source pins or patches. Comments, JSON formatting and pins used only by the other mode leave build identities unchanged.
 
-**Build tools.** Building needs git, curl, autoconf, autoheader, perl, bison, flex, make, gcc, clang, lld and llvm-ar, and installs none of them. The entry points also require umu-run.
+**Build tools.** Building needs git, curl, autoconf, autoheader, perl, bison, flex, make, gcc, clang, lld (its `lld-link`) and llvm-ar, and installs none of them. The entry points also require umu-run.
 
 **Pins.** The pins file names the Wine and wine-staging commits the runner was built from and the runner's own patches for each DLL we rebuild, so the result differs from the runner only by `patches/`.
 

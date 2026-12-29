@@ -26,13 +26,20 @@ Remove user names, home paths, serial numbers and account details before posting
 ## Fix a Wine bug
 
 1. **Search first.** WineHQ Bugzilla, Wine merge requests and the GE-Proton issues often have a fix or a lead; a backport of an upstream commit beats new code.
-2. **Show the bug on its own.** Add a program under `repro/` (the existing ones are small self-contained .NET 8 programs) that behaves one way on Windows and another under Wine.
+2. **Show the bug on its own.** Add a program under `repro/` (the existing ones are small .NET programs; the .NET 10 SDK builds them all, and with the .NET 8 SDK all but `p1b-wpf-resize`, `p5-dialog`, `p5b-dialog-com`; `p7-stlclr-load` targets .NET Framework 4.7.2 on purpose) that behaves one way on Windows and another under Wine.
 3. **Write the patch** in `patches/` as `NNNN-component-Summary.patch`, with an SPDX header (LGPL-2.1-or-later) and a message that says what Windows does, what Wine did, and which repro program shows it.
 4. **Add a test** under `tests/` and run `python3 -m unittest discover -s tests`.
 
 ## Bring another app
 
-`core/` knows nothing about Capture One. A new app needs only `profiles/<app>/profile.json` and a `README.md` beside it that explains each setting and what it fixes, as `profiles/captureone/` does. The profile schema is documented in `core/setup.py`.
+A new app needs `profiles/<app>/profile.json` and a `README.md` beside it that explains each setting and what it fixes, as `profiles/captureone/` does. The profile schema is documented in `core/setup.py`. Name the profile to both commands, and give each app a data folder of its own:
+
+```sh
+./setup --profile profiles/<app>/profile.json --data ~/.local/share/<app> "<the app's installer>"
+./run --profile profiles/<app>/profile.json --data ~/.local/share/<app>
+```
+
+Without `--profile` both use Capture One's.
 
 ## Code and commits
 

@@ -827,6 +827,25 @@ class Entry(unittest.TestCase):
             self.assertEqual(en.run_main(["--data", str(self.data)]), 2)
         self.assertIn("run: prefix.py: launch failed\n", self.stderr.getvalue())
 
+    def test_another_apps_profile_is_used_by_setup_and_run(self):
+        other = self.root / "other.json"
+        other.write_text(self.profile.read_text())
+        self.profile.write_text("{}")  # Capture One's place: reading it would fail
+        seen = []
+        def stage(args):
+            seen.append(args[args.index("--profile") + 1])
+            self.profile, kept = other, self.profile
+            try:
+                return self.stage(args)
+            finally:
+                self.profile = kept
+        common = ["--data", str(self.data), "--profile", str(other)]
+        with patch.object(en.profiles, "main", side_effect=stage):
+            self.assertEqual(en.setup_main([str(self.installer), *common]), 0, self.stderr.getvalue())
+        with patch.object(en.prefix, "main", side_effect=lambda args: seen.append(args[args.index("--profile") + 1]) or 0):
+            self.assertEqual(en.run_main(common), 0, self.stderr.getvalue())
+        self.assertEqual(seen, [str(other)] * 2)
+
     def test_run_forwards_profile_program_and_extra_arguments(self):
         self.assertEqual(self.setup(), 0)
         def launch(args):
