@@ -105,7 +105,7 @@ def main(argv=None):
         print(f"error: {exc}", file=sys.stderr)
         return 2
     for line in lines:
-        print(line)
+        print(os.fsencode(line).decode(errors="backslashreplace"))  # a name that is no text must not end the report
     return 1 if lines else 0
 
 

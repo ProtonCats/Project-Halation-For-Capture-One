@@ -239,7 +239,7 @@ def check_push(gate, lines):
         for c in git("rev-list", *rng).decode().split():
             raw_commit = git("cat-file", "commit", c).decode(errors="replace")
             header, _, message = raw_commit.partition("\n\n")
-            meta = "\n".join(l for l in header.split("\n") if not l.startswith(("tree ", "parent ")))
+            meta = "\n".join(line for line in header.split("\n") if not line.startswith(("tree ", "parent ")))
             gate.text(f"commit {c[:12]}", meta + "\n\n" + message)
             diff = git("diff-tree", "-r", "-z", "-m", "--root", "--no-renames",
                        "--no-commit-id", c).split(b"\x00")

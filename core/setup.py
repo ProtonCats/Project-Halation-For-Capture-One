@@ -640,7 +640,7 @@ def bring_up_to_date(args, profile, digest, runner_dir, prefix, cache):
 def update_profile(args, profile, digest, record, cache):
     """Apply a changed profile, or one a runner overwrote, to a prefix whose install folder is the recorded one."""
     runner_dir, prefix, stamp, name = px.checked_runner(args)
-    relative, install = record["install_dir"], install_path(prefix, record["install_dir"])
+    install = install_path(prefix, record["install_dir"])
     items = owed(profile, record)
     anew = not settled(record, runner_dir, prefix)
     steps = items or anew or record.get("shape") != shape(profile)

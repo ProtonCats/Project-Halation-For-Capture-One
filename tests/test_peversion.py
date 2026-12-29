@@ -11,14 +11,18 @@ from core import peversion
 SIGNATURE = 0xFEEF04BD
 
 
+def resource_level(number, place):
+    """A resource directory with one numbered entry."""
+    return struct.pack("<IIHHHHII", 0, 0, 0, 0, 0, 1, number, place)
+
+
 def pe(version=(1, 2, 3, 4), section=b".rsrc", structure=0x10000, extra=b"", stray=b"", kind=16, narrow=False):
     """A minimal PE file with one version resource: stray stands before it, extra after it; narrow makes a 32-bit one."""
     a, b, c, d = version
-    level = lambda number, place: struct.pack("<IIHHHHII", 0, 0, 0, 0, 0, 1, number, place)
     block = struct.pack("<HHH", 92, 52, 0) + "VS_VERSION_INFO\0".encode("utf-16-le") + bytes(2) \
         + struct.pack("<IIII", SIGNATURE, structure, a << 16 | b, c << 16 | d) + bytes(36)
     stray += bytes(-len(stray) % 4)
-    body = level(kind, 0x80000018) + level(1, 0x80000030) + level(1033, 0x48) \
+    body = resource_level(kind, 0x80000018) + resource_level(1, 0x80000030) + resource_level(1033, 0x48) \
         + struct.pack("<IIII", 0x1000 + 0x58 + len(stray), len(block), 0, 0) + stray + block + extra
     head = bytearray(0x200)
     head[:2] = b"MZ"

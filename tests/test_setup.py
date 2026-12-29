@@ -1440,7 +1440,8 @@ class Setup(unittest.TestCase):
                         matches = matches or cmd[1] == target
                         if target == "installer":
                             matches = cmd[1] == str(self.installer)
-                            if matches: self.assertGreaterEqual(kwargs["timeout"], 1800)
+                            if matches:
+                                self.assertGreaterEqual(kwargs["timeout"], 1800)
                         if target == "prerequisite":
                             matches = cmd[1].endswith("runtime.exe")
                     if matches:

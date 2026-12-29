@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2026 ProtonCats and contributors
 # SPDX-License-Identifier: MIT
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -100,7 +99,7 @@ class PrepushTest(unittest.TestCase):
     def assertFinding(self, rule, reason=None, **kw):
         code, out = self.run_check(**kw)
         self.assertEqual(code, 1, out)
-        hits = [l for l in out.splitlines() if l.startswith(rule + ": ") and (reason is None or l.endswith(reason))]
+        hits = [line for line in out.splitlines() if line.startswith(rule + ": ") and (reason is None or line.endswith(reason))]
         self.assertTrue(hits, out)
 
     def test_clean_push_passes(self):

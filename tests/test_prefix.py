@@ -179,21 +179,17 @@ class Prefix(unittest.TestCase):
                 worker.start()
                 try:
                     self.assertTrue(paused.wait(5))
-                    lock_path = prefix / (px.MARKER + ".lock")
-                    held = False
-                    if lock_path.exists():
-                        with lock_path.open("r+") as probe:
-                            try:
-                                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            except BlockingIOError:
-                                held = True
-                    if held:
-                        release.set()
-                        worker.join(5)
-                        px.record_runner(prefix, 300, "newest")
-                    else:
-                        px.record_runner(prefix, 300, "newest")
-                        release.set()
+                    # The older one has read the record and holds the lock: a newer one has to wait for its write.
+                    with (prefix / (px.MARKER + ".lock")).open("r+") as probe, self.assertRaises(BlockingIOError):
+                        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    newest = threading.Thread(target=px.record_runner, args=(prefix, 300, "newest"))
+                    newest.start()
+                    newest.join(0.2)
+                    self.assertTrue(newest.is_alive())
+                    self.assertEqual(json.loads((prefix / px.MARKER).read_bytes())["runner"], "initial")
+                    release.set()
+                    newest.join(5)
+                    self.assertFalse(newest.is_alive())
                 finally:
                     release.set()
                     worker.join(5)
