@@ -43,7 +43,7 @@ Yours isn't listed? [Tell us how it went](https://github.com/ProtonCats/Project-
 
 ## Install
 
-You need a 64-bit PC with a graphics driver that supports Vulkan, about 10 GB of free space, and the Capture One installer for Windows (the `.exe`).
+You need a 64-bit PC with a graphics driver that supports Vulkan, about 12 GB of free space, and the Capture One installer for Windows (the `.exe`).
 
 1. **Install the build tools.** It is one command, and [the install guide has it](docs/install.md#2-install-the-build-tools) for Fedora, Nobara, Arch, CachyOS, Debian and Ubuntu.
 

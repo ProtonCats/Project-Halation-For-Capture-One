@@ -5,7 +5,7 @@ Every step from a fresh Linux desktop to Capture One in your app menu. Used to b
 ## 1. Check your computer
 
 - **Linux on a 64-bit PC** (x86-64), with a graphics driver that supports Vulkan. NVIDIA and AMD cards have been used so far; Intel has not.
-- **About 10 GB of free space** in your home folder.
+- **About 12 GB of free space** in your home folder.
 - **The Capture One installer for Windows** (the `.exe` file) from the official Capture One website, and your Capture One account.
 
 ## 2. Install the build tools
@@ -69,10 +69,11 @@ build: complete (59.0s)
 assemble: complete (0.3s)
 build-unix: complete (68.9s)
 assemble-unix: complete (0.4s)
+switch: complete (0.2s)
 prefix: complete (164.6s)
 ```
 
-`prefix: complete` means it is done. The Capture One installer runs silently, so you won't see its window. You can run setup again at any time: finished steps are checked and skipped.
+`prefix: complete` means it is done. The Capture One installer needs no clicks. An empty window called "Setup" may appear while it works; leave it open, it closes by itself. You can run setup again at any time: finished steps are checked and skipped.
 
 ## 5. Start Capture One
 
