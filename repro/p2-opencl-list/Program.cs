@@ -17,6 +17,7 @@ namespace Probes
     public static unsafe class P2
     {
         const int N = 1 << 20;
+        const ulong AllDevices = 0xFFFFFFFF; // CL_DEVICE_TYPE_ALL; the bits above are not defined
         const string Kernel = "__kernel void axpb(__global const float* a, __global const float* b, __global float* c)" +
                               "{ size_t i = get_global_id(0); c[i] = 2.0f * a[i] + b[i]; }";
 
@@ -66,13 +67,13 @@ namespace Probes
                     ["extensions"] = PlatformString(platform, 0x0904), ["devices"] = devices,
                 };
                 list.Add(entry);
-                err = clGetDeviceIDs(platform, ulong.MaxValue, 0, null, out uint n);
+                err = clGetDeviceIDs(platform, AllDevices, 0, null, out uint n);
                 entry["clGetDeviceIDs"] = err;
                 if (err != 0 || n == 0)
                     continue;
                 var ids = new IntPtr[n];
                 fixed (IntPtr* p = ids)
-                    Check(clGetDeviceIDs(platform, ulong.MaxValue, n, p, out _), "clGetDeviceIDs");
+                    Check(clGetDeviceIDs(platform, AllDevices, n, p, out _), "clGetDeviceIDs");
                 foreach (IntPtr d in ids)
                 {
                     ulong type = DeviceULong(d, 0x1000);

@@ -43,8 +43,11 @@ namespace Probes
             {
                 _main = new WindowInteropHelper(window).Handle;
                 RunCases(window);
+                bool pass = ((Dictionary<string, object>)Probe.Result["cases"]).Values
+                    .All(c => (bool)((Dictionary<string, object>)c)["pass"]);
+                Probe.Result["pass"] = pass;
                 Console.WriteLine("p5-dialog: wrote " + Write(null));
-                app.Shutdown(0);
+                app.Shutdown(pass ? 0 : 1);
             };
             return app.Run(window);
         }
@@ -103,8 +106,9 @@ namespace Probes
             string[] got = picked() ?? new string[0];
             r["returned"] = got;
             r["expected"] = expected;
+            // Cancelled counts only for a dialog that was seen open: one that threw returns no path either.
             r["pass"] = expected == null
-                ? shown != true
+                ? shown == false && r.ContainsKey("foundMs")
                 : shown == true && got.OrderBy(x => x).SequenceEqual(expected.OrderBy(x => x), StringComparer.OrdinalIgnoreCase);
             return r;
         }
