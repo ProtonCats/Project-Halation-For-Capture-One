@@ -41,6 +41,19 @@ A new app needs `profiles/<app>/profile.json` and a `README.md` beside it that e
 
 Without `--profile` both use Capture One's.
 
+## Where things are
+
+```text
+core/       setup, launch and runner pieces any Windows app can use
+profiles/   what is specific to one app (captureone/)
+patches/    Wine patches (LGPL-2.1-or-later)
+repro/      small Windows programs that show a Wine behaviour on their own
+tests/      tests for everything above (python3 -m unittest discover -s tests)
+tools/      the leak check and push helpers
+docs/       the reference and the guides and their images
+LICENSES/   licence texts
+```
+
 ## Code and commits
 
 - Every file carries an SPDX header: MIT for own code, LGPL-2.1-or-later for Wine patches.

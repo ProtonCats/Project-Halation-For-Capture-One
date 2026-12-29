@@ -280,7 +280,7 @@ def setup_main(argv=None):
         if missing or lacking:
             raise ValueError("; ".join(["missing required tools: " + ", ".join(missing)] * bool(missing)
                                        + ["missing development packages (pkg-config names): " + ", ".join(lacking)] * bool(lacking))
-                             + ". README.md lists one command per distribution that installs them all")
+                             + ". docs/install.md lists one command per distribution that installs them all")
         installer = Path(args.installer).resolve()
         if not installer.is_file():
             raise ValueError("a local installer file is required")

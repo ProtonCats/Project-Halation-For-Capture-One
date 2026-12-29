@@ -14,7 +14,7 @@ labels: test report
 
 ## What you did
 
-Which README steps you followed, and anything you did differently.
+Which install steps you followed, and anything you did differently.
 
 ## What you expected, and what you saw
 
