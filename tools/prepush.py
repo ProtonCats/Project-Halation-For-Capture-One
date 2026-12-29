@@ -75,8 +75,9 @@ def git(*args, data=None):
 
 
 def tokens(line):
+    r"""The word tokens of a line. \w, not [a-z0-9_]: an accented name is one word, not two half-words."""
     low = line.lower()
-    return set(re.findall(r"[a-z0-9_]+", low)) | {t.strip(".-") for t in re.findall(r"[a-z0-9_][a-z0-9_.-]*", low)}
+    return set(re.findall(r"\w+", low)) | {t.strip(".-") for t in re.findall(r"\w[\w.-]*", low)}
 
 
 def load_terms(ci):

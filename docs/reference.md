@@ -199,7 +199,7 @@ HALATION_FORBIDDEN=<term list> tools/push origin main    # checks exactly what i
 `tools/prepush.py --tree` checks the working tree instead.
 
 - **It refuses** paths outside the allow-list, listed terms (printed as numbers, never the term), binaries by magic bytes or a NUL byte anywhere, key and token shapes, the local user name, home path and a non-noreply git mail, and files over 1 MiB.
-- **The list** has one word per line. A term that can never match, such as one with a space, is reported by its line.
+- **The list** has one word per line, in any language. A term that can never match, such as one with a space, is reported by its line.
 - **Exit codes:** 0 clean, 1 on a finding, 2 on its own error. `--ci` reports a missing term list without failing.
 
 ## Tests
