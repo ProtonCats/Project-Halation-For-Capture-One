@@ -234,6 +234,51 @@ class Rebuild(unittest.TestCase):
                     rb.discard(self.data)
                 self.assertEqual((self.staging / "something").read_text(), "keep")
 
+    def test_a_kill_before_the_first_record_is_no_obstacle(self):
+        for place, stop in (("record", Stop), ("replace", Stop)):
+            with self.subTest(place=place):
+                target = (rb, "record") if place == "record" else (rb.profiles.os, "replace")
+                with patch.object(*target, side_effect=stop), self.assertRaises(Stop):
+                    rb.begin(self.data, INPUTS)
+                self.assertTrue(self.staging.is_dir())
+                if place == "replace":  # a power cut leaves the half-written record as well
+                    self.put("rebuild/.setup-abc", "{")
+                self.assertIsNone(rb.settled(self.data))
+                rb.recover(self.data)
+                rb.begin(self.data, INPUTS)
+                self.assertEqual(rb.state(self.data), {"state": "building", "inputs": INPUTS})
+                rb.discard(self.data)
+                self.assertFalse(self.staging.exists())
+
+    def test_a_kill_at_any_point_of_the_delete_is_taken_up_again(self):
+        real_tree, real_unlink, real_rmdir = shutil.rmtree, Path.unlink, Path.rmdir
+        count, finished = 0, False
+        while not finished:
+            with self.subTest(killed_after=count):
+                self.old_set()
+                self.staged_set()
+                rb.switch(self.data)
+                left = [count]
+                def counted(real):
+                    def step(*args, **kwargs):
+                        if not left[0]:
+                            raise Stop
+                        left[0] -= 1
+                        return real(*args, **kwargs)
+                    return step
+                try:
+                    with patch.object(rb.shutil, "rmtree", counted(real_tree)), patch.object(Path, "unlink", counted(real_unlink)), \
+                            patch.object(Path, "rmdir", counted(real_rmdir)):
+                        rb.discard(self.data)
+                    finished = True
+                except Stop:
+                    rb.settled(self.data)
+                    rb.discard(self.data)
+                self.assertFalse(self.staging.exists())
+                self.assertEqual(self.contents(), dict.fromkeys(rb.NAMES, "new"))
+            count += 1
+        self.assertGreater(count, 3)
+
     def test_a_prefix_inside_the_staging_folder_stops_the_delete(self):
         for place in ("rebuild/pfx", "rebuild/old/pfx", "rebuild/runners/patched", "rebuild/old/runner-work"):
             with self.subTest(place=place):
