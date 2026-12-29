@@ -315,6 +315,38 @@ class Entry(unittest.TestCase):
         self.assertEqual(self.setup(), 2)
         self.assertIn(f"remove {self.data / 'pfx'}", self.stderr.getvalue())
 
+    def test_a_lost_record_comes_back_from_the_one_before_it(self):
+        pfx, program = self.finished()
+        self.real_apply()
+        marker, record = pfx / en.profiles.MARKER, (pfx / en.profiles.MARKER).read_bytes()
+        en.profiles.write_marker(pfx, json.loads(record))
+        marker.unlink()
+        self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        self.assertIn("the record before it is back", self.stdout.getvalue())
+        self.assertNotIn("remove", self.stdout.getvalue() + self.stderr.getvalue())
+        self.assertEqual(json.loads(marker.read_text()), json.loads(record))
+        self.assertEqual(self.ran, [])
+        self.assertTrue(program.is_file())
+
+    def test_a_lost_record_never_names_the_prefix_for_removal_while_an_unreadable_one_is_beside_it(self):
+        pfx, program = self.finished()
+        (pfx / en.profiles.MARKER).rename(pfx / en.profiles.PREVIOUS)
+        (pfx / en.profiles.PREVIOUS).write_text("{")
+        before = self.tree()
+        self.assertEqual(self.setup(), 2)
+        self.assertIn("cannot be read. Keep it", self.stderr.getvalue())
+        self.assertNotIn("remove", self.stderr.getvalue())
+        self.assertEqual(self.tree(), before)
+
+    def test_a_record_that_came_back_is_still_checked_against_the_folder(self):
+        pfx, program = self.finished()
+        self.real_apply()
+        (pfx / en.profiles.MARKER).rename(pfx / en.profiles.PREVIOUS)
+        program.write_bytes(pe((1, 0, 0, 0)) + b"changed")
+        self.assertEqual(self.setup(), 2)
+        self.assertIn("version of its program stayed 1.0.0.0", self.stderr.getvalue())
+        self.assertNotIn("remove", self.stderr.getvalue())
+
     def test_a_changed_profile_goes_to_the_prefix_step_not_to_removal(self):
         self.assertEqual(self.setup(), 0)
         self.profile.write_text(json.dumps({"install_dir": "drive_c/Program Files/Example", "program": "bin/app.exe",

@@ -110,7 +110,7 @@ The measured profile is `profiles/captureone/profile.json`; its setting notes ar
 - **Registry directives** are limited to `HKCU\Software\Wine\` and `HKCU\Software\Microsoft\Avalon.Graphics` and its subkeys; authentication and licensing directives are refused.
 - **The install folder** is checked before and after every Windows step, and a change fails it. The change is noted, so the next setup does not take it for the app's own update. Only the initial installer may create an absent install folder.
 - **A failed installer** with the install folder still absent is retried once after 10 seconds with the same arguments; each attempt reports its exit code and duration. A second failure or a partial install refuses completion and asks for the prefix folder to be removed before running setup again.
-- **The record.** Setup records the install tree, the profile's hash and settings, and the program's version in `.setup.json`. It is written in one step and flushed; the record before it stays beside it as `.setup.json.previous`. Applying the same profile again changes nothing.
+- **The record.** Setup records the install tree, the profile's hash and settings, and the program's version in `.setup.json`. It is written in one step and flushed; the record before it stays beside it as `.setup.json.previous`, and setup puts it back when `.setup.json` is missing. Applying the same profile again changes nothing.
 - **An earlier record** gets the fields it lacks at the next setup, once its folder is found unchanged.
 
 ### A changed profile
