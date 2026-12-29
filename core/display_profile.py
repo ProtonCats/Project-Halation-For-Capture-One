@@ -98,9 +98,10 @@ def display_indices(system_reg):
 def section(reg_text, key_path):
     """The lines of one key in a saved registry file; key_path as in the file's headers, single backslashes."""
     head = "[" + key_path.replace("\\", "\\\\") + "]"
-    start = reg_text.lower().find(head.lower())
-    if start < 0:
+    found = re.search("^" + re.escape(head), reg_text, re.I | re.M)  # at a line's start: a value may name a key too
+    if not found:
         return ""
+    start = found.start()
     end = reg_text.find("\n[", start + 1)
     return reg_text[start:end if end > 0 else len(reg_text)]
 
