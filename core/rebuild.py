@@ -13,7 +13,7 @@ import json
 import os
 import shutil
 
-from . import setup as profiles
+from . import prefix, setup as profiles
 
 NAMES = ("runner-work", "runners/patched-pe", "runner-work-unix", "runners/patched")  # the one ./run uses comes last
 STAGING, JOURNAL, OLD, LOCK = "rebuild", "rebuild.json", "old", ".setup.lock"
@@ -78,7 +78,7 @@ def state(data):
 
 def record(data, journal):
     profiles.replace_file(data / STAGING / JOURNAL, (json.dumps(journal) + "\n").encode())
-    profiles.sync(data / STAGING)
+    prefix.sync(data / STAGING)
 
 
 def move(source, target):
