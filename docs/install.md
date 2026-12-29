@@ -24,7 +24,7 @@ sudo dnf install git-core curl autoconf perl-interpreter bison flex make gcc cla
 
 Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your release from the [umu-launcher releases](https://github.com/Open-Wine-Components/umu-launcher/releases).
 
-**Debian 13 and Ubuntu 24.04** (not tried yet):
+**Debian 13 and Ubuntu 24.04** (Ubuntu was checked in a virtual machine up to the welcome window; on Debian, setup completes but Capture One [does not start yet](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/89)):
 
 ```sh
 sudo dpkg --add-architecture i386 && sudo apt update
