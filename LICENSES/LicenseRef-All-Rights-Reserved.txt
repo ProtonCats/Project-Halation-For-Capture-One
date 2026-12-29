@@ -1,0 +1,5 @@
+All rights reserved.
+
+The photographs in docs/photos/ are shown on this project's pages by their
+photographer, ProtonCats. They are not covered by the project's open-source
+licences. Please ask before you use them anywhere else.

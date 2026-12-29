@@ -205,6 +205,17 @@ class PrepushTest(unittest.TestCase):
         self.commit({"repro/model.onnx": "text\n"})
         self.assertFinding("binary", "ONNX model")
 
+    def test_a_released_picture_passes_only_as_it_is_and_where_it_is(self):
+        photo = (ROOT / "docs/photos/pothos.jpg").read_bytes()
+        self.commit({"docs/photos/pothos.jpg": photo})
+        self.assertEqual(self.run_check()[0], 0)
+        for path, data in (("docs/photos/pothos.jpg", photo + b"x"), ("docs/photos/other.jpg", photo)):
+            with self.subTest(path=path, size=len(data)):
+                self.commit({path: data})
+                code, out = self.run_check()
+                self.assertEqual(code, 1)
+                self.assertIn(f"{path}: JPEG image", out)
+
     def test_secrets(self):
         cases = {
             "pem": "-----BEGIN " + "OPENSSH PRIVATE KEY-----",

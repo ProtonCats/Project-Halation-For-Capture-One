@@ -14,6 +14,7 @@ are not checked (they describe the CI machine, not the author).
 Exit 0 clean, 1 on any finding (one "rule: where: reason" line each), 2 on its own error.
 """
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -44,6 +45,12 @@ MAGIC = [
     (0, b"\xfd7zXZ\x00", "xz archive"),
     (0, b"\x28\xb5\x2f\xfd", "zstd archive"),
 ]
+# Pictures the maintainer looked at and released: these bytes at this path, and no other picture.
+PICTURES = {
+    "docs/photos/goldfish.jpg": "f8233b701aa62f11723c6d58c03c466ba7b01b0a762209e312b2a0d26da43237",
+    "docs/photos/kissaten.jpg": "88e69222c94244b4156154234b791c56679adc00e2c9e2c71c67c6274dfe5645",
+    "docs/photos/pothos.jpg": "ccd74d6f7bda1f741b392748acf1a7d783f8d677cb98767743639fd9478ffb4f",
+}
 SECRETS = [
     (re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"), "private key"),
     (re.compile(r"\bghp_[A-Za-z0-9]{36}"), "GitHub token"),
@@ -141,6 +148,8 @@ class Gate:
     def blob(self, where, path, data, size):
         if size > self.max_bytes:
             self.add("size", where, f"{size} bytes over {self.max_bytes}")
+            return
+        if path in PICTURES and hashlib.sha256(data).hexdigest() == PICTURES[path]:
             return
         kind = next((k for off, m, k in MAGIC if data[off:off + len(m)] == m), None)
         if kind is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
