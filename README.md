@@ -6,9 +6,7 @@
 
 # Capture One on Linux
 
-Halation installs the Windows version of Capture One on a Linux desktop and patches Wine where the application would otherwise fail. It requires your own Capture One licence and the installer from the Capture One website.
-
-The project is at an early stage and has had little testing outside the maintainer's computer.
+Halation installs and runs the Windows version of Capture One on Linux. You need your own licence and installer.
 
 [Install](#install) · [Status](#status) · [Support](#support) · [Contributing](CONTRIBUTING.md)
 
