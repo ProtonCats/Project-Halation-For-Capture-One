@@ -85,6 +85,12 @@ class Parsers(unittest.TestCase):
         self.assertEqual(dp.saved_list(SYSTEM_REG, key.replace("0000", "0001")), [])
         self.assertEqual(dp.saved_list(SYSTEM_REG, key.replace("0000", "0009")), [])
 
+    def test_a_value_that_names_a_key_is_not_taken_for_it(self):
+        text = ('[Software\\\\Other] 1\n"note"="see [Software\\\\Test]"\n"ICMProfile"=str(7):"wrong.icc\\0"\n\n'
+                '[software\\\\TEST] 1\n"ICMProfile"=str(7):"right.icc\\0"\n')
+        self.assertEqual(dp.saved_list(text, r"Software\Test"), ["right.icc"])
+        self.assertEqual(dp.section(text.split("\n\n")[0], r"Software\Test"), "")
+
     def test_keys_keep_the_class_braces_and_map_to_saved_headers(self):
         key, saved = dp.keys_for("system", "0000")
         self.assertEqual(key, r"HKLM\System\CurrentControlSet\Control\Class\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000")
