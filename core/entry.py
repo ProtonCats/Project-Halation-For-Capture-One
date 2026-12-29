@@ -309,6 +309,7 @@ def setup_main(argv=None):
                 rebuild.discard(data)
             else:
                 renew(data, live, pfx)
+            profiles.recover_marker(pfx)
             run_steps([("prefix", pfx, applied, profiles.main,
                         ["apply", "--profile", str(PROFILE), "--runner", str(live.assembled), "--prefix", str(pfx),
                          "--installer", str(installer)])])

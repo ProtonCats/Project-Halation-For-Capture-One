@@ -18,7 +18,8 @@ Prerequisites use HTTPS; redirects must also be listed in the profile.
 Profiles cannot supply installer URLs or authentication/licensing directives.
 All prerequisites are verified before prefix creation. Only the installer may create
 an absent install_dir; no step may change an existing one. Completed profiles are
-recorded in .setup.json, the record before in .setup.json.previous. A changed profile is
+recorded in .setup.json, the record before in .setup.json.previous, which takes the place
+of a missing .setup.json. A changed profile is
 applied to the existing prefix: its registry values, overrides, Windows version and new
 prerequisites; the installer does not run again, and a changed install_dir is refused.
 A runner of another release overwrites some settings at its first start: they are written
@@ -53,6 +54,7 @@ else:
 MARKER = ".setup.json"
 PREVIOUS = ".setup.json.previous"
 INTERRUPTED = "if an update was interrupted, start the app, let it finish, close the app and run setup again"
+UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)  # what a damaged record raises
 INSTALLER_RETRIES = 1
 WINDOWS_TIMEOUT = 900
 INSTALLER_TIMEOUT = 1800
@@ -221,17 +223,41 @@ def sync(folder):
         os.close(handle)
 
 
-def read_marker(prefix):
-    marker = prefix / MARKER
+def parsed_record(prefix, path):
+    """The record in path; one of the errors in UNREADABLE when it is a link or not a whole record."""
+    record = json.loads(path.read_bytes())
+    if path.is_symlink() or not isinstance(record["profile_sha256"], str) \
+            or not isinstance(record["install_tree"]["entries"], list) \
+            or not isinstance(record.get("refused", {}), dict) or not isinstance(record.get("prerequisites", []), list):
+        raise ValueError("unexpected content")
+    install_path(prefix, record["install_dir"])
+    peversion.parts(record.get("program_version") or "0")
+    return record
+
+
+def recover_marker(prefix):
+    """Put the record before in the place of a missing one, True when that was done; Refused when it cannot be read.
+
+    The checks of a finished prefix then judge it like any other: a folder it does not fit is refused, not removed.
+    """
+    marker, previous = prefix / MARKER, prefix / PREVIOUS
+    if prefix.is_symlink() or os.path.lexists(marker) or not os.path.lexists(previous):
+        return False
     try:
-        record = json.loads(marker.read_bytes())
-        if marker.is_symlink() or not isinstance(record["profile_sha256"], str) \
-                or not isinstance(record["install_tree"]["entries"], list) \
-                or not isinstance(record.get("refused", {}), dict) or not isinstance(record.get("prerequisites", []), list):
-            raise ValueError("unexpected content")
-        install_path(prefix, record["install_dir"])
-        peversion.parts(record.get("program_version") or "0")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        parsed_record(prefix, previous)
+        data = previous.read_bytes()
+    except UNREADABLE:
+        refuse(prefix, f"its record {MARKER} is missing and the one before it, {PREVIOUS}, cannot be read")
+    replace_file(marker, data)
+    sync(prefix)
+    print(f"{MARKER} was missing; the record before it is back from {PREVIOUS}", flush=True)
+    return True
+
+
+def read_marker(prefix):
+    try:
+        record = parsed_record(prefix, prefix / MARKER)
+    except UNREADABLE:
         before = f"; the one before it is in {PREVIOUS}" if (prefix / PREVIOUS).is_file() else ""
         refuse(prefix, f"its record {MARKER} cannot be read{before}")
     return record
@@ -689,7 +715,10 @@ def apply(args):
     marker, cache = prefix / MARKER, prefix.parent / ".setup-cache"
     if marker.is_symlink() or cache == prefix:
         die("unsafe setup metadata location")
-    if os.path.lexists(marker):
+    if args.dry_run and not os.path.lexists(marker) and os.path.lexists(prefix / PREVIOUS):
+        print(f"{MARKER} is missing; the record before it would be put back from {PREVIOUS}")
+        return 0
+    if os.path.lexists(marker) or recover_marker(prefix):
         return bring_up_to_date(args, profile, digest, runner_dir, prefix, cache)
     print(f"create prefix {prefix}; set Windows version {profile['windows_version']}")
     announce(profile, profile["prerequisites"])

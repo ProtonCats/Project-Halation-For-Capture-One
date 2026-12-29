@@ -602,6 +602,15 @@ class Setup(unittest.TestCase):
                 self.marker.write_text(text)
                 self.refused(f"its record {st.MARKER} cannot be read; the one before it is in {st.PREVIOUS}")
 
+    def test_apply_puts_a_lost_record_back_without_the_installer(self):
+        self.versioned()
+        record = self.marker.read_bytes()
+        self.marker.rename(self.prefix / st.PREVIOUS)
+        self.assertEqual(self.reapply("--dry-run"), 0)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.reapply(), 0, self.errors.getvalue())
+        self.assertEqual((json.loads(self.marker.read_text()), self.events), (json.loads(record), []))
+
     def test_the_marker_is_flushed_and_the_one_before_it_kept(self):
         self.versioned()
         before, synced = self.marker.read_bytes(), []
