@@ -58,6 +58,22 @@ Every commit carries a `Signed-off-by` line (`git commit -s`). It certifies the 
 
 Everyone taking part follows the [Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
-## Branches
+## Forks and branches
 
-Pull requests from forks are welcome. A larger experiment (a Wayland-first runner, tuning for AMD or Intel GPUs, another app's profile) can live as a community branch: open an issue to propose it, and it gets its own branch here.
+**To send a fix,** fork the repository on GitHub and work on a branch in your fork:
+
+```sh
+git clone https://github.com/<your GitHub name>/Project-Halation-For-Capture-One.git halation
+cd halation
+git switch -c <a short name for the fix>
+# make the change, run the tests, then:
+git add <the files you changed>
+git commit -s
+git push -u origin HEAD
+```
+
+Then open a pull request against `main` here. The maintainer, ProtonCats, reads every one and decides what goes in. For anything bigger than a fix, open an issue first, so you don't spend a weekend on something that doesn't fit.
+
+**To keep a version of your own,** go ahead; the licences allow it. They ask you to keep the copyright and licence notices, and changes to the Wine patches stay under the LGPL. One request on top, which the licences don't make: give it another name and say that it is based on Halation, so people know whose version they have and where to report a bug. If a fix in it would help everyone, please send it back here too.
+
+**A larger experiment** (a Wayland-first runner, tuning for AMD or Intel GPUs, another app's profile) can live as a community branch: open an issue to propose it, and it gets its own branch here.
