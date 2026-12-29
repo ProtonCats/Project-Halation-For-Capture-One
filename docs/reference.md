@@ -84,7 +84,7 @@ core/runner.py assemble --mode unix --pins core/runner/ge-proton11-12.json --wor
 
 **Pins.** The pins file names the Wine and wine-staging commits the runner was built from and the runner's own patches for each DLL we rebuild, so the result differs from the runner only by `patches/`.
 
-**Work and output folders.** `build` records the pins and patch contents in its work directory and refuses to reuse it if either changes; use a fresh `--work` directory after editing pins or patches. `assemble` refuses an existing output folder and writes `halation-runner.json` with each replaced DLL's hash before and after.
+**Work and output folders.** `build` records the pins and patch contents in its work directory and refuses to reuse it if either changes; use a fresh `--work` directory after editing pins or patches. After a patch that did not apply, `build` with the same directory prepares the sources again from what it already fetched. `assemble` refuses an existing output folder and writes `halation-runner.json` with each replaced DLL's hash before and after.
 
 ## Renewing the runner
 
