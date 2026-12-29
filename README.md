@@ -12,14 +12,6 @@ Halation installs the Windows version of Capture One on your Linux desktop and r
 
 **[Install](#install)** · **[What works](#what-works)** · **[Get help](#get-help)** · **[Contribute](CONTRIBUTING.md)**
 
-<p>
-  <img src="docs/photos/kissaten.jpg" alt="An old wooden coffee house behind a small tree, its walls covered in ivy" width="39.7%">
-  <img src="docs/photos/pothos.jpg" alt="A single pothos leaf beaded with water drops, lit from the side against black" width="32.4%">
-  <img src="docs/photos/goldfish.jpg" alt="A gold fantail goldfish close up, its fins spread, against warm blurred lights" width="25.9%">
-</p>
-
-<sub>Photographs by ProtonCats, who makes Halation. All rights reserved.</sub>
-
 ## Your exports look the same as on Windows
 
 We exported three RAW files on Windows and again through Halation, on the same computer, and compared every pixel: **0 of 103,629,312 differ.**
@@ -90,4 +82,4 @@ Halation is an independent project. It is not affiliated with, endorsed by or sp
 
 You need your own licensed copy. Halation never downloads, mirrors or links it, and this repository contains no Capture One files or code. It exists so that licensed customers on Linux can run the software they paid for.
 
-Halation's own code is [MIT](LICENSE). The Wine patches are LGPL-2.1-or-later, as Wine is. The Code of Conduct is CC BY 4.0. The photographs are not open source: all rights reserved.
+Halation's own code is [MIT](LICENSE). The Wine patches are LGPL-2.1-or-later, as Wine is. The Code of Conduct is CC BY 4.0.

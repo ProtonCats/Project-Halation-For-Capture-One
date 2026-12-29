@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 ProtonCats and contributors
 # SPDX-License-Identifier: MIT
+import hashlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -89,9 +91,10 @@ class PrepushTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", msg)
 
-    def run_check(self, *flags, ref="refs/heads/main", remote=ZERO, stdin=None, env=None, cwd=None):
+    def run_check(self, *flags, ref="refs/heads/main", remote=ZERO, stdin=None, env=None, cwd=None,
+                  check=CHECK):
         line = stdin if stdin is not None else f"{ref} {self.head()} {ref} {remote}\n"
-        r = subprocess.run([sys.executable, str(CHECK), *flags], cwd=cwd or self.repo, env=env or self.env,
+        r = subprocess.run([sys.executable, str(check), *flags], cwd=cwd or self.repo, env=env or self.env,
                            input=line, capture_output=True, text=True)
         self.assertNotIn(TERM, r.stdout + r.stderr)
         return r.returncode, r.stdout
@@ -206,15 +209,22 @@ class PrepushTest(unittest.TestCase):
         self.assertFinding("binary", "ONNX model")
 
     def test_a_released_picture_passes_only_as_it_is_and_where_it_is(self):
-        photo = (ROOT / "docs/photos/pothos.jpg").read_bytes()
-        self.commit({"docs/photos/pothos.jpg": photo})
-        self.assertEqual(self.run_check()[0], 0)
-        for path, data in (("docs/photos/pothos.jpg", photo + b"x"), ("docs/photos/other.jpg", photo)):
-            with self.subTest(path=path, size=len(data)):
-                self.commit({path: data})
-                code, out = self.run_check()
+        path, photo = "docs/photos/pothos.jpg", b"\xff\xd8\xff\xe0 stand-in"
+        source, count = re.subn(rf'("{path}": )"[0-9a-f]{{64}}"', rf'\g<1>"{hashlib.sha256(photo).hexdigest()}"',
+                                CHECK.read_text())
+        self.assertEqual(count, 1)
+        check = Path(self.tmp.name) / "prepush.py"
+        check.write_text(source)
+        self.commit({path: photo})
+        self.assertEqual(self.run_check(check=check)[0], 0)
+        self.commit(delete=[path])
+        self.assertEqual(self.run_check(check=check)[0], 0, "a removed picture is still in the history")
+        for where, data in ((path, photo + b"x"), ("docs/photos/other.jpg", photo)):
+            with self.subTest(path=where, size=len(data)):
+                self.commit({where: data})
+                code, out = self.run_check(check=check)
                 self.assertEqual(code, 1)
-                self.assertIn(f"{path}: JPEG image", out)
+                self.assertIn(f"{where}: JPEG image", out)
 
     def test_secrets(self):
         cases = {
