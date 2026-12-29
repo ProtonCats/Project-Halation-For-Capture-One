@@ -40,6 +40,8 @@ Each one comes with a small program that shows the bug without Capture One.
 | `0012` wined3d | Partial copy presents are shown as full frames, so GPU-drawn windows draw completely | `repro/p1d-wpf-input` (`--autotype`) |
 | `0013` win32u | A window class that goes away while another thread looks classes up no longer hangs a 64-bit program (Wine's own fix) | `repro/p15-class-race` |
 
+One more patch, `0014`, fixes nothing you can see: it lets the runner compile on systems with libxkbcommon older than 1.8, such as Ubuntu 24.04.
+
 Patches are LGPL-2.1-or-later, as Wine is. Each one's test program is ready for a WineHQ bug report.
 
 

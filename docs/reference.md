@@ -55,7 +55,7 @@ core/runner.py assemble --pins core/runner/ge-proton11-12.json --work /tmp/runne
 
 `fetch` downloads the pinned release and its published SHA-512 checksum, verifies it, and installs it under `--dest` in a folder named for the downloaded file, such as `GE-Proton11-12-x86_64`. It refuses an existing folder or an unsafe archive and removes partial downloads on failure.
 
-Unix patches (the window drivers, `0006` to `0011`; `wined3d`, `0012`, which GE changes beyond what PE mode replays; `win32u`, `0013`) use a separate work directory and GE's full pinned Wine preparation. `./setup` builds and assembles the PE mode first, then overlays the Unix mode when required:
+Unix patches (the window drivers, `0006` to `0011` and `0014`; `wined3d`, `0012`, which GE changes beyond what PE mode replays; `win32u`, `0013`) use a separate work directory and GE's full pinned Wine preparation. `./setup` builds and assembles the PE mode first, then overlays the Unix mode when required:
 
 ```sh
 core/runner.py build --mode unix --pins core/runner/ge-proton11-12.json --work /tmp/runner-work-unix --base runners/patched-pe

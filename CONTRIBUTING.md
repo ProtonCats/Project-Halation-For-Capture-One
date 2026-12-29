@@ -10,7 +10,7 @@ These keep Halation clean and open. A pull request that breaks one is closed, ho
 - **No reverse-engineered material.** No decompiled or disassembled Capture One code, and no notes taken from it. Fixes come from public Microsoft and Wine documentation, open-source code under a compatible licence, and what you observe a program do on Windows and under Wine.
 - **Licensing stays untouched.** Nothing may read, emulate, skip or patch sign-in, trial, activation or machine checks.
 - **The install folder stays untouched.** A fix lives in the runner, the prefix registry or the launch environment.
-- **Every Wine fix stands on its own.** It comes with a small program in `repro/` that shows the behaviour without Capture One, on Windows and under Wine.
+- **Every Wine fix stands on its own.** It comes with a small program in `repro/` that shows the behaviour without Capture One, on Windows and under Wine. A patch that only makes the source compile has `-Build-` in its name and needs none.
 
 ## Report a test run
 

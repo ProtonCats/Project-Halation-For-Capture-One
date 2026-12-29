@@ -1,0 +1,27 @@
+SPDX-FileCopyrightText: 2026 ProtonCats and contributors
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+winewayland.drv: Build with libxkbcommon older than 1.8.
+
+The runner's wayland_keyboard.c uses XKB_VMOD_NAME_SCROLL, which
+libxkbcommon defines from 1.8 on. Ubuntu 24.04 ships 1.6.0, so the
+build stopped there. Define the name when the header lacks it.
+
+A build fix only: it changes no behaviour, so there is no repro program.
+
+Applies to: Valve Wine fda79a5 (GE-Proton11-12) after GE's preparation, in order after 0013.
+
+--- a/dlls/winewayland.drv/wayland_keyboard.c
++++ b/dlls/winewayland.drv/wayland_keyboard.c
+@@ -36,6 +36,11 @@
+ #include "wine/debug.h"
+ #include "wine/server.h"
+ 
++/* libxkbcommon 1.8 added the virtual modifier names. */
++#ifndef XKB_VMOD_NAME_SCROLL
++#define XKB_VMOD_NAME_SCROLL "ScrollLock"
++#endif
++
+ WINE_DEFAULT_DEBUG_CHANNEL(keyboard);
+ WINE_DECLARE_DEBUG_CHANNEL(key);
+ 
