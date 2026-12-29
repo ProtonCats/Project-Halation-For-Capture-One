@@ -269,6 +269,24 @@ class PrepushTest(unittest.TestCase):
         self.assertIn("line 2, 4\n", out)
         self.assertNotIn("two words", out)
 
+    def test_a_word_outside_ascii_is_a_term_and_is_found(self):
+        name = "Jos" + "\u00e9"  # in pieces, so this file passes its own check
+        self.list.write_text(name + "\n")
+        self.assertEqual(self.run_check(), (0, ""), "a valid one-word term must not fail the check")
+        self.commit({"docs/a.md": f"met {name} at the studio\n"})
+        self.assertFinding("term", "term 1")
+        self.git("reset", "-q", "--hard", self.base)
+        self.commit(msg=f"a message about {name}")
+        self.assertFinding("term", "term 1")
+
+    def test_a_term_with_an_apostrophe_is_still_named_by_its_line(self):
+        self.list.write_text("O'Brien\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("can never match", out)
+        self.assertIn("line 1\n", out)
+        self.assertNotIn("O'Brien", out)
+
     def test_a_binary_part_far_into_a_text_is_found(self):
         self.commit({"docs/log.txt": b"text line\n" * 1000 + b"\x00\x01"})
         self.assertFinding("binary", "binary (NUL byte)")
