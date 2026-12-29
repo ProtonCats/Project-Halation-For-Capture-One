@@ -167,6 +167,41 @@ class Rebuild(unittest.TestCase):
                     self.assertTrue(os.path.lexists(path))
                     self.assertEqual((outside / "keep").read_text(), "keep")
 
+    def linked(self, folder):
+        """Put folder elsewhere and a link in its place, as to keep the runners on another disk."""
+        elsewhere = self.data.parent / "elsewhere"
+        (self.data / folder).rename(elsewhere)
+        (self.data / folder).symlink_to(elsewhere)
+        return elsewhere
+
+    def test_a_link_in_a_folder_above_is_refused_before_any_move(self):
+        for folder in ("runners", "rebuild/runners"):
+            with self.subTest(folder=folder):
+                self.old_set()
+                self.staged_set()
+                elsewhere = self.linked(folder)
+                before = treehash.snapshot(self.data.parent)
+                with self.assertRaisesRegex(ValueError, "not a folder setup made"):
+                    rb.switch(self.data)
+                with self.assertRaisesRegex(ValueError, "not a folder setup made"):
+                    rb.undo(self.data)
+                self.assertEqual(treehash.compare(self.data.parent, before), [])
+                (self.data / folder).unlink()
+                elsewhere.rename(self.data / folder)
+                for name in (*rb.NAMES, "rebuild"):
+                    self.remove(name)
+
+    def test_a_link_that_appears_in_the_middle_of_a_switch_stops_it(self):
+        self.old_set()
+        self.staged_set()
+        journal = {**rb.state(self.data), "state": "switching", "had": list(rb.NAMES)}
+        rb.record(self.data, journal)
+        self.linked("runners")
+        before = treehash.snapshot(self.data.parent)
+        with self.assertRaisesRegex(ValueError, "not a folder setup made"):
+            rb.recover(self.data)
+        self.assertEqual(treehash.compare(self.data.parent, before), [])
+
     def test_a_staged_folder_that_is_a_link_or_a_prefix_is_not_switched_in(self):
         self.put("outside/keep", "keep")
         for kind in ("link", "system.reg"):

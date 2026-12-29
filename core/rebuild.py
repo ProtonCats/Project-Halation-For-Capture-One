@@ -4,7 +4,8 @@
 
 The new folders are built in <data>/rebuild and then moved into place one by one; <data>/rebuild/rebuild.json says how
 far that got, so a move that was cut short is finished. Only the folders in NAMES are moved, and only <data>/rebuild is
-ever deleted. A link, or anything that looks like a Wine prefix, in one of these places is refused.
+ever deleted. A link, also in a folder above them, or anything that looks like a Wine prefix, in one of these places is
+refused.
 """
 import contextlib
 import fcntl
@@ -31,10 +32,27 @@ def own(folder):
         foreign(folder)
 
 
+def inside(root, name):
+    """Refuse a link in place of a folder on the way from root to name: a move would follow it out of root."""
+    for part in reversed((root / name).relative_to(root).parents[:-1]):
+        if os.path.lexists(root / part) and ((root / part).is_symlink() or not (root / part).is_dir()):
+            foreign(root / part)
+
+
 def check_folders(root):
     for name in NAMES:
+        inside(root, name)
         if os.path.lexists(root / name):
             own(root / name)
+
+
+def check_parents(data):
+    """The same for every folder a move reaches, also when a switch or an undo that was cut short goes on."""
+    for root in (data, data / STAGING, data / STAGING / OLD):
+        for name in NAMES:
+            inside(root, name)
+    if os.path.lexists(data / STAGING / OLD):
+        own(data / STAGING / OLD)
 
 
 def state(data):
@@ -126,6 +144,7 @@ def ready(data, names):
 def switch(data):
     """Move the old folders into the staging folder and the new ones into their place; repeating it is harmless."""
     journal = state(data)
+    check_parents(data)
     if journal["state"] == "ready":
         check_folders(data)
         check_folders(data / STAGING)
@@ -143,6 +162,7 @@ def switch(data):
 def undo(data):
     """Move the new folders back out and the old ones back in; repeating it is harmless."""
     journal = {**state(data), "state": "undoing"}
+    check_parents(data)
     record(data, journal)
     for name in reversed(NAMES):
         live, new, old = data / name, data / STAGING / name, data / STAGING / OLD / name
