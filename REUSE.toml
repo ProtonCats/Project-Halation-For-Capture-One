@@ -9,8 +9,3 @@ SPDX-License-Identifier = "MIT"
 path = [".github/CODE_OF_CONDUCT.md"]
 SPDX-FileCopyrightText = "Contributor Covenant contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
-
-[[annotations]]
-path = ["docs/photos/**"]
-SPDX-FileCopyrightText = "ProtonCats"
-SPDX-License-Identifier = "LicenseRef-All-Rights-Reserved"

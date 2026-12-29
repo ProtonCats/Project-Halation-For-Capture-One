@@ -46,6 +46,7 @@ MAGIC = [
     (0, b"\x28\xb5\x2f\xfd", "zstd archive"),
 ]
 # Pictures the maintainer looked at and released: these bytes at this path, and no other picture.
+# They are off the page, but stay listed: the first push of a branch checks the whole history, and they are in it.
 PICTURES = {
     "docs/photos/goldfish.jpg": "f8233b701aa62f11723c6d58c03c466ba7b01b0a762209e312b2a0d26da43237",
     "docs/photos/kissaten.jpg": "88e69222c94244b4156154234b791c56679adc00e2c9e2c71c67c6274dfe5645",
