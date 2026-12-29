@@ -8,7 +8,7 @@
 
 Halation installs the Windows version of Capture One on your Linux desktop and repairs what would otherwise break there. You bring your own licence and the installer from Capture One's website.
 
-**It is early.** Two people have edited and exported with it, on Nobara and on Bazzite. On CachyOS the sign-in page still crashes. [See what works](#what-works) before you give it an evening.
+**It is early.** Two people have edited and exported with it, on three computers. [See what works](#what-works) before you give it an evening.
 
 **[Install](#install)** · **[What works](#what-works)** · **[Get help](#get-help)** · **[Contribute](CONTRIBUTING.md)**
 
@@ -22,12 +22,11 @@ We exported three RAW files on Windows and again through Halation, on the same c
 
 | Part of Capture One | On Linux today |
 |---|---|
-| Importing, exporting, catalogs and sessions, adjustments, masks, colour profiles | **Works** |
+| Signing in, importing, exporting, catalogs and sessions, adjustments, masks, colour profiles | **Works** |
 | Preview while you move a slider | **Slower** than on Windows, 250 to 395 ms behind |
 | File dialogs | **Work,** but they are Wine's and not your desktop's |
 | True fullscreen | **Can flicker,** seen with adaptive sync on |
 | Account window | **Crashes** on Bazzite ([#21](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/21)) |
-| Sign-in page | **Crashes** on CachyOS, works on Nobara and Bazzite |
 
 It has run on three computers so far:
 
@@ -35,7 +34,7 @@ It has run on three computers so far:
 |---|---|---|
 | **Nobara 44,** NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Works |
 | **Bazzite 44,** Radeon RX 9070 XT, COSMIC (Wayland) | 16.5 | Works, except the account window ([report](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9)) |
-| **CachyOS,** NVIDIA RTX 3090, Hyprland (XWayland) | 16.7 | Installs and starts, then the sign-in page crashes |
+| **CachyOS,** NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Works in a short test: sign-in, import, an adjustment, export on the graphics card |
 
 Yours isn't listed? [Tell us how it went](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=test-report.md), also when it failed. That is the most useful thing you can send.
 
