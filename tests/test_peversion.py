@@ -11,18 +11,27 @@ from core import peversion
 SIGNATURE = 0xFEEF04BD
 
 
-def pe(version=(1, 2, 3, 4), section=b".rsrc", structure=0x10000, extra=b""):
-    """A minimal PE file whose resource section holds one fixed version block."""
+def pe(version=(1, 2, 3, 4), section=b".rsrc", structure=0x10000, extra=b"", stray=b"", kind=16, narrow=False):
+    """A minimal PE file with one version resource: stray stands before it, extra after it; narrow makes a 32-bit one."""
     a, b, c, d = version
-    block = b"resource data " + struct.pack("<IIII", SIGNATURE, structure, a << 16 | b, c << 16 | d) + extra
+    level = lambda number, place: struct.pack("<IIHHHHII", 0, 0, 0, 0, 0, 1, number, place)
+    block = struct.pack("<HHH", 92, 52, 0) + "VS_VERSION_INFO\0".encode("utf-16-le") + bytes(2) \
+        + struct.pack("<IIII", SIGNATURE, structure, a << 16 | b, c << 16 | d) + bytes(36)
+    stray += bytes(-len(stray) % 4)
+    body = level(kind, 0x80000018) + level(1, 0x80000030) + level(1033, 0x48) \
+        + struct.pack("<IIII", 0x1000 + 0x58 + len(stray), len(block), 0, 0) + stray + block + extra
     head = bytearray(0x200)
     head[:2] = b"MZ"
     struct.pack_into("<I", head, 0x3C, 0x80)
     head[0x80:0x84] = b"PE\0\0"
-    struct.pack_into("<HH", head, 0x84, 0x8664, 1)
-    struct.pack_into("<H", head, 0x94, 0xF0)
-    struct.pack_into("<8sIIII", head, 0x98 + 0xF0, section, len(block), 0x1000, len(block), 0x200)
-    return bytes(head) + block
+    struct.pack_into("<HH", head, 0x84, 0x14C if narrow else 0x8664, 1)
+    struct.pack_into("<HHH", head, 0x94, 0xF0, 0, 0x10B if narrow else 0x20B)
+    directories = 0x98 + (96 if narrow else 112)
+    struct.pack_into("<I", head, directories - 4, 16)
+    if section == b".rsrc":
+        struct.pack_into("<II", head, directories + 16, 0x1000, len(body))
+    struct.pack_into("<8sIIII", head, 0x98 + 0xF0, section, len(body), 0x1000, len(body), 0x200)
+    return bytes(head) + body
 
 
 class Version(unittest.TestCase):
@@ -34,14 +43,25 @@ class Version(unittest.TestCase):
         self.assertIsNone(peversion.version_in(pe(section=b".text")))
         self.assertIsNone(peversion.version_in(pe(section=b".data") + struct.pack("<IIII", SIGNATURE, 0x10000, 1, 1)))
 
-    def test_a_signature_with_another_structure_number_is_passed_over(self):
-        block = struct.pack("<IIII", SIGNATURE, 0x10000, 3 << 16, 4)
-        self.assertEqual(peversion.version_in(pe(structure=0x20000, extra=block)), "3.0.0.4")
-        self.assertEqual(peversion.version_in(pe(structure=SIGNATURE, extra=b"x" + block)), "3.0.0.4")
+    def test_a_version_block_of_another_structure_does_not_count(self):
+        self.assertIsNone(peversion.version_in(pe(structure=0x20000)))
+
+    def test_the_same_bytes_in_another_resource_are_no_version(self):
+        stray = struct.pack("<IIII", SIGNATURE, 0x10000, 9 << 16 | 9, 9 << 16 | 9)
+        self.assertEqual(peversion.version_in(pe((16, 5, 2, 1), stray=stray)), "16.5.2.1")
+        self.assertIsNone(peversion.version_in(pe(kind=3, stray=stray)))
+
+    def test_a_32_bit_program_has_a_version_too(self):
+        self.assertEqual(peversion.version_in(pe((5, 6, 7, 8), narrow=True)), "5.6.7.8")
+
+    def test_a_file_cut_anywhere_never_raises(self):
+        whole = pe()
+        for size in range(len(whole) - 36):
+            self.assertIsNone(peversion.version_in(whole[:size]), size)
 
     def test_damaged_or_foreign_files_have_no_version(self):
         whole = pe()
-        for data in (b"", b"program", b"MZ", whole[:0x90], whole[:0x200], whole[:0x20c + 8], pe(structure=0x20000),
+        for data in (b"", b"program", b"MZ", whole[:0x90], whole[:0x200], pe(structure=0x20000),
                      whole.replace(b"PE\0\0", b"NE\0\0")):
             with self.subTest(size=len(data)):
                 self.assertIsNone(peversion.version_in(data))

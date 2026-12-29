@@ -102,13 +102,13 @@ Setup records what the runner was made from: the GE-Proton release and a hash of
 `python3 core/setup.py apply --profile <file> --runner <runner> --prefix <dir> --installer <local file>` applies a profile using the supplied installer. The minimal profile schema is documented in `core/setup.py`.
 
 - **Prerequisites** come only from profile URLs and must match their recorded SHA-256 before the prefix is created or any Windows code runs.
-- **Redirects** are followed only to URLs the profile lists; verified cached prerequisites can be reused offline.
+- **Redirects** are followed to HTTPS addresses only, and the SHA-256 decides whether the file is used; verified cached prerequisites can be reused offline.
 - **`--dry-run`** prints the plan without writing anything.
 
 The measured profile is `profiles/captureone/profile.json`; its setting notes are beside it. Setup applies the Windows version, DLL overrides and registry values before running the local installer:
 
 - **Registry directives** are limited to `HKCU\Software\Wine\` and `HKCU\Software\Microsoft\Avalon.Graphics` and its subkeys; authentication and licensing directives are refused.
-- **The install folder** is checked before and after every Windows step, and a change fails it. The change is noted, so the next setup does not take it for the app's own update. Only the initial installer may create an absent install folder.
+- **The install folder** is checked before and after every Windows step, and a change fails it. The change is noted, so the next setup does not take it for the app's own update. Only the creation of the prefix and the initial installer may create an absent install folder, and the installer may fill one that the creation made, such as `drive_c/Program Files`.
 - **A failed installer** with the install folder still absent is retried once after 10 seconds with the same arguments; each attempt reports its exit code and duration. A second failure or a partial install refuses completion and asks for the prefix folder to be removed before running setup again.
 - **The record.** Setup records the install tree, the profile's hash and settings, and the program's version in `.setup.json`. It is written in one step and flushed; the record before it stays beside it as `.setup.json.previous`, and setup puts it back when `.setup.json` is missing. Applying the same profile again changes nothing.
 - **An earlier record** gets the fields it lacks at the next setup, once its folder is found unchanged.
