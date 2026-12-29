@@ -4,76 +4,64 @@
   <img src="docs/halation-light.svg" alt="Halation" width="560">
 </picture>
 
-# Run Capture One on Linux
+# Capture One on Linux
 
-Halation installs the Windows version of Capture One on your Linux desktop and repairs what would otherwise break there. You bring your own licence and the installer from Capture One's website.
+Halation installs the Windows version of Capture One on a Linux desktop and patches Wine where the application would otherwise fail. It requires your own Capture One licence and the installer from the Capture One website.
 
-**It is early.** Two people have edited and exported with it, on three computers. [See what works](#what-works) before you give it an evening.
+The project is at an early stage and has had little testing outside the maintainer's computer.
 
-**[Install](#install)** · **[What works](#what-works)** · **[Get help](#get-help)** · **[Contribute](CONTRIBUTING.md)**
+[Installation](#installation) · [Status](#status) · [Support](#support) · [Contributing](CONTRIBUTING.md)
 
-## Your exports look the same as on Windows
+## Installation
 
-We exported three RAW files on Windows and again through Halation, on the same computer, and compared every pixel: **0 of 103,629,312 differ.**
+Requirements:
 
-<sub>8-bit TIFF, processed on the CPU. Exports processed on the graphics card have not been compared.</sub>
+- a 64-bit x86 computer with a graphics driver that supports Vulkan
+- about 12 GB of free disk space
+- the Capture One installer for Windows (`.exe`)
 
-## What works
+First install the build dependencies for your distribution, as listed in the [installation guide](docs/install.md#2-install-the-build-tools). Then run:
 
-| Part of Capture One | On Linux today |
-|---|---|
-| Signing in, importing, exporting, catalogs and sessions, adjustments, masks, colour profiles | **Works** |
-| Preview while you move a slider | **Slower** than on Windows, 250 to 395 ms behind |
-| File dialogs | **Work,** but they are Wine's and not your desktop's |
-| True fullscreen | **Can flicker,** seen with adaptive sync on |
-| Account window | **Crashes** on Bazzite ([#21](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/21)) |
+```sh
+git clone https://github.com/ProtonCats/Project-Halation-For-Capture-One.git halation
+cd halation
+./setup ~/Downloads/<the Capture One installer>.exe
+./run
+```
 
-It has run on three computers so far:
+Setup takes several minutes. The guide also explains how to update, remove and add an application menu entry.
 
-| Computer | Capture One | Result |
-|---|---|---|
-| **Nobara 44,** NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Works |
-| **Bazzite 44,** Radeon RX 9070 XT, COSMIC (Wayland) | 16.5 | Works, except the account window ([report](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9)) |
-| **CachyOS,** NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Works in a short test: sign-in, import, an adjustment, export on the graphics card |
+## Status
 
-Yours isn't listed? [Tell us how it went](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=test-report.md), also when it failed. That is the most useful thing you can send.
+Signing in, importing, exporting, catalogs, sessions, adjustments, masks and colour profiles work.
 
-## Install
+Known limitations:
 
-You need a 64-bit PC with a graphics driver that supports Vulkan, about 12 GB of free space, and the Capture One installer for Windows (the `.exe`).
+- The preview lags 250 to 395 ms behind a slider, which is slower than on Windows.
+- File dialogs are Wine's, not those of your desktop.
+- True fullscreen can flicker; this has been observed with adaptive sync enabled.
+- On Bazzite, opening the account window crashes the application ([#21](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/21)).
 
-1. **Install the build tools.** It is one command, and [the install guide has it](docs/install.md#2-install-the-build-tools) for Fedora, Nobara, Arch, CachyOS, Debian and Ubuntu.
+Tested configurations:
 
-2. **Download Halation and run setup** with your installer. It takes about six minutes.
+| System | Graphics and desktop | Capture One | Notes |
+|---|---|---|---|
+| Nobara 44 | NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | |
+| Bazzite 44 | Radeon RX 9070 XT, COSMIC (Wayland) | 16.5 | Account window crashes ([report](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9)) |
+| CachyOS | NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Brief test only |
 
-   ```sh
-   git clone https://github.com/ProtonCats/Project-Halation-For-Capture-One.git halation
-   cd halation
-   ./setup ~/Downloads/<the Capture One installer>.exe
-   ```
+Reports from other systems are welcome, including failed attempts. Please use the [test report form](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=test-report.md).
 
-3. **Start Capture One** and sign in as you would on Windows.
+## What Halation changes
 
-   ```sh
-   ./run
-   ```
+The fixes are made in Wine, the compatibility layer that runs Windows programs on Linux; [How it works](docs/how-it-works.md) describes each patch. Capture One's installed files are not modified. Halation compares them before and after every launch and reports any change, except after Capture One updates itself. Sign-in and activation are not altered. Halation sends no data to this project, although Capture One connects to the network as it does on Windows.
 
-New to the terminal? The [install guide](docs/install.md) takes it one step at a time, and shows how to add Capture One to your app menu.
+## Support
 
-## Your copy stays yours
-
-- **Capture One is never modified.** Halation compares the installed files before and after every start, and reports an error if one has changed. Capture One's own updates are the exception.
-- **Your licence is left alone.** Sign-in and activation run as Capture One made them.
-- **Halation doesn't track you.** Nothing about you or your pictures is sent to this project. Capture One itself still goes online, as it does on Windows.
-
-The fixes are in Wine, the software that runs Windows programs on Linux. [How it works](docs/how-it-works.md) lists all thirteen.
-
-## Get help
-
-- **Something went wrong:** [Troubleshooting](docs/troubleshooting.md)
-- **You have a question:** [Discussions](https://github.com/ProtonCats/Project-Halation-For-Capture-One/discussions/categories/q-a)
-- **You found a bug:** [Report it](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=bug-report.md)
-- **You want to fix one, or bring another app:** [Contributing](CONTRIBUTING.md) and the [technical reference](docs/reference.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Questions](https://github.com/ProtonCats/Project-Halation-For-Capture-One/discussions/categories/q-a)
+- [Bug reports](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=bug-report.md)
+- [Contributing](CONTRIBUTING.md) and the [technical reference](docs/reference.md)
 
 ## Legal
 
