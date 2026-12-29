@@ -192,11 +192,16 @@ class PrepushTest(unittest.TestCase):
             "xz": b"\xfd7zXZ\x00", "zstd": b"\x28\xb5\x2f\xfd", "onnx": b"\x08\x07\x12\x07pytorch",
             "nul": b"plain text then \x00 a NUL",
         }
+        kinds = {"pe": "PE executable", "elf": "ELF executable", "tiff_le": "TIFF-based RAW", "tiff_be": "TIFF-based RAW", "raf": "Fujifilm RAF",
+                 "icc": "ICC colour profile", "png": "PNG image", "jpeg": "JPEG image", "gif": "GIF image", "webp": "WebP image",
+                 "zip": "zip archive", "gzip": "gzip archive", "7z": "7z archive", "xz": "xz archive", "zstd": "zstd archive",
+                 "onnx": "ONNX model", "nul": "binary (NUL byte)"}
+        self.assertEqual(kinds.keys(), cases.keys())
         for name, magic in cases.items():
             with self.subTest(name):
                 self.git("reset", "-q", "--hard", self.base)
                 self.commit({"docs/file.txt": magic + b" padding text\n"})
-                self.assertFinding("binary")
+                self.assertFinding("binary", kinds[name])
         self.git("reset", "-q", "--hard", self.base)
         self.commit({"repro/model.onnx": "text\n"})
         self.assertFinding("binary", "ONNX model")
@@ -233,6 +238,20 @@ class PrepushTest(unittest.TestCase):
         self.git("config", "user.email", "person@example.com")
         self.commit({"docs/a.md": "x\n"})
         self.assertFinding("identity", "git user mail")
+        self.assertIn("CONTRIBUTING.md says how", self.run_check()[1])
+        self.assertNotIn("person@example.com", self.run_check()[1])
+
+    def test_a_term_that_can_never_match_is_named_by_its_line(self):
+        self.list.write_text(f"{TERM}\ntwo words\nfine-term\n+sign\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("can never match", out)
+        self.assertIn("line 2, 4\n", out)
+        self.assertNotIn("two words", out)
+
+    def test_a_binary_part_far_into_a_text_is_found(self):
+        self.commit({"docs/log.txt": b"text line\n" * 1000 + b"\x00\x01"})
+        self.assertFinding("binary", "binary (NUL byte)")
 
     def test_size(self):
         self.commit({"docs/big.txt": b"a" * ((1 << 20) + 1)})

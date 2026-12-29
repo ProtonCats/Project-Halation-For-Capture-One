@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 ZERO = "0" * 40
-SCAN_HEAD = 8192
+MAIL_KIND = "git user mail"
 ALLOWED_DIRS = ("core/", "profiles/", "patches/", "repro/", "tests/", "docs/", "tools/",
                 ".github/", "LICENSES/")
 ALLOWED_TOP = {"README.md", "LICENSE", "REUSE.toml", "CHANGELOG.md", "CONTRIBUTING.md",
@@ -83,6 +83,10 @@ def load_terms(ci):
                     words.setdefault(t, n)
     except OSError:
         pass
+    dead = sorted(n for t, n in words.items() if t not in tokens(t))
+    if dead:
+        return words, ("list", "$HALATION_FORBIDDEN", "terms that can never match, write them without spaces and signs: line "
+                       + ", ".join(map(str, dead)), not ci)
     if words:
         return words, None
     why = "list not run (HALATION_FORBIDDEN unset)" if not path else "list not run (missing or empty)"
@@ -110,7 +114,7 @@ class Gate:
         except GateError:
             mail = ""
         if mail and "noreply" not in mail:
-            self.ident.append(("git user mail", mail, False))
+            self.ident.append((MAIL_KIND, mail, False))
 
     def add(self, rule, where, reason):
         self.findings.append((rule, where, reason, True))
@@ -138,15 +142,14 @@ class Gate:
         if size > self.max_bytes:
             self.add("size", where, f"{size} bytes over {self.max_bytes}")
             return
-        head = data[:SCAN_HEAD]
-        kind = next((k for off, m, k in MAGIC if head[off:off + len(m)] == m), None)
-        if kind is None and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        kind = next((k for off, m, k in MAGIC if data[off:off + len(m)] == m), None)
+        if kind is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
             kind = "WebP image"
         if kind is None and path.lower().endswith(".onnx"):
             kind = "ONNX model"
-        if kind is None and len(head) > 2 and head[0] == 0x08 and head[1] < 0x80 and head[2] == 0x12:
+        if kind is None and len(data) > 2 and data[0] == 0x08 and data[1] < 0x80 and data[2] == 0x12:
             kind = "ONNX model"  # ModelProto: ir_version varint, then producer_name
-        if kind is None and b"\x00" in head:
+        if kind is None and b"\x00" in data:
             kind = "binary (NUL byte)"
         if kind:
             self.add("binary", where, kind)
@@ -167,6 +170,9 @@ class Gate:
     def report(self):
         for rule, where, reason, _ in self.findings:
             print(f"{rule}: {self.redact(where)}: {reason}")
+        if any(reason == MAIL_KIND for _, _, reason, _ in self.findings):
+            print("mail: git is set to an address that would become public with this push. GitHub gives you one that is not "
+                  "yours to lose (Settings, Emails); CONTRIBUTING.md says how to use it")
         return 1 if any(f[3] for f in self.findings) else 0
 
 
