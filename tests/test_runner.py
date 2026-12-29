@@ -157,6 +157,22 @@ class RunnerOperations(Sandbox):
         self.assertEqual(env["PATH"].split(":"), [str(work / "bin"), self.env["PATH"]])
         self.assertEqual(archive.read_bytes(), b"fixture")
 
+    def test_an_alias_of_an_earlier_llvm_is_replaced(self):
+        old, new = self.root / "old-llvm-ar", self.root / "new-llvm-ar"
+        for tool in (old, new):
+            tool.write_bytes(b"fixture")
+        work = self.root / "work"
+        (work / "bin").mkdir(parents=True)
+        alias = work / "bin/dlltool"
+        for target in (old, self.root / "gone"):
+            with self.subTest(target=target.name), patch.object(runner.shutil, "which", return_value=str(new)), \
+                    patch.dict(runner.os.environ, self.env, clear=True):
+                alias.unlink(missing_ok=True)
+                alias.symlink_to(target)
+                runner.check_tools(work)
+                self.assertEqual(alias.readlink(), new)
+        self.assertEqual(old.read_bytes(), b"fixture")
+
     def test_source_fetch_keeps_the_pin_and_reuses_present_objects(self):
         dest, history = self.root / "source", self.root / "fetches"
         def execute(cmd, cwd, **kwargs):
@@ -277,6 +293,11 @@ class RunnerOperations(Sandbox):
                 dll.write_bytes(damaged)
                 with self.assertRaisesRegex(ValueError, message):
                     runner.import_names(dll)
+        for length in (0, 2, 63, 70, 100, section + 8):
+            with self.subTest(length=length):
+                dll.write_bytes(data[:length])
+                with self.assertRaisesRegex(ValueError, "not a whole PE file"):
+                    runner.import_names(dll)
 
     def test_archive_rebuild_retains_original_on_failure_and_includes_objects(self):
         build = self.root / "build"
@@ -332,6 +353,36 @@ class RunnerOperations(Sandbox):
         self.enterContext(patch.object(runner, "our_patches", return_value=[(patch_file, ["sample"])]))
         (work / ".patched").write_text(runner.patch_identity(pins.read_bytes(), runner.our_patches()) + "\n")
         return SimpleNamespace(pins=str(pins), work=str(work), base=str(base), out=str(out)), work, base, out, lib
+
+    def test_assemble_refuses_a_link_as_its_output(self):
+        args, work, base, out, lib = self.assembly_fixture()
+        elsewhere = self.root / "elsewhere"
+        for mode in ("pe", "unix"):
+            for target in (elsewhere / "new", base):
+                with self.subTest(mode=mode, target=target.name), patch.object(runner, "run") as command:
+                    out.unlink(missing_ok=True)
+                    out.symlink_to(target)
+                    with self.assertRaisesRegex(SystemExit, "is a link; refusing"):
+                        runner.assemble(SimpleNamespace(**{**vars(args), "mode": mode}))
+                    command.assert_not_called()
+        self.assertFalse(elsewhere.exists())
+
+    def test_assemble_never_writes_its_record_through_a_link_of_the_base(self):
+        args, work, base, out, lib = self.assembly_fixture()
+        outside = self.root / "outside.json"
+        outside.write_bytes(b"keep")
+        (base / "halation-runner.json").symlink_to(outside)
+        with patch.object(runner, "run", side_effect=lambda cmd: shutil.copytree(cmd[-2], cmd[-1], symlinks=True)):
+            self.assertEqual(runner.assemble(args), 0)
+        self.assertEqual(outside.read_bytes(), b"keep")
+        self.assertFalse((out / "halation-runner.json").is_symlink())
+        self.assertIn("sample.dll", json.loads((out / "halation-runner.json").read_text())["dlls"])
+
+    def test_the_command_line_ends_in_one_line(self):
+        for error in (FileNotFoundError(2, "No such file", "pins.json"), ValueError("not a whole PE file")):
+            with self.subTest(error=error), patch.object(runner, "build", side_effect=error), \
+                    self.assertRaisesRegex(SystemExit, "^runner.py: "):
+                runner.main(["build", "--pins", "pins.json", "--work", str(self.root)])
 
     def test_assemble_refuses_existing_output_or_missing_inputs_without_copying(self):
         args, work, base, out, lib = self.assembly_fixture()
