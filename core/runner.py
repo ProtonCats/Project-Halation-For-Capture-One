@@ -104,7 +104,8 @@ def check_tools(work):
     bindir = work / "bin"
     bindir.mkdir(parents=True, exist_ok=True)
     link = bindir / "dlltool"
-    if not link.exists():
+    if not link.is_symlink() or os.readlink(link) != str(ar):  # one of an earlier LLVM, whose target may be gone
+        link.unlink(missing_ok=True)
         link.symlink_to(ar)
     return {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "GIT_TERMINAL_PROMPT": "0"}, ar
 
@@ -248,8 +249,14 @@ def apply(patch, cwd, env, log, include=()):
 
 
 def import_names(dll):
-    """Names in a PE import table; raises ValueError when an entry does not resolve inside the file."""
-    b = dll.read_bytes()
+    """Names in a PE import table; raises ValueError when the file is cut short or an entry does not resolve inside it."""
+    try:
+        return imports(dll.read_bytes())
+    except struct.error:
+        raise ValueError(f"{dll} is not a whole PE file") from None
+
+
+def imports(b):
     pe = struct.unpack_from("<I", b, 0x3C)[0]
     nsec, optsize = struct.unpack_from("<H", b, pe + 6)[0], struct.unpack_from("<H", b, pe + 20)[0]
     rva, size = struct.unpack_from("<II", b, pe + 24 + 112 + 8)
@@ -372,12 +379,19 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def refuse_link(out):
+    """Stop at a link in the place of the output, before resolve() follows it; links in the folders above are fine."""
+    if Path(out).is_symlink():
+        die(f"{out} is a link; refusing to write where it points")
+
+
 def assemble(args):
     if getattr(args, "mode", "pe") == "unix":
         return assemble_unix(args)
     pins_bytes = Path(args.pins).read_bytes()
     pins = json.loads(pins_bytes)
     work, base, out = Path(args.work).resolve(), Path(args.base).resolve(), Path(args.out).resolve()
+    refuse_link(args.out)
     built = sorted((work / "out").glob("*.dll"))
     if not built:
         die(f"nothing built in {work / 'out'}; run build first")
@@ -404,7 +418,9 @@ def assemble(args):
         shutil.copyfile(dll, dest)
         dest.chmod(0o755)
         manifest["dlls"][dll.name] = {"sha256": sha256(dest), "replaces": sha256(base / lib / dll.name)}
-    (out / "halation-runner.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    manifest_path = out / "halation-runner.json"
+    manifest_path.unlink(missing_ok=True)  # a link copied from the base would redirect the write
+    manifest_path.write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"assembled {out}: {', '.join(manifest['dlls'])}")
     return 0
 
@@ -655,6 +671,7 @@ def verified_unix(pins_path, work, base):
 
 def assemble_unix(args):
     work, base, out = Path(args.work).resolve(), Path(args.base).resolve(), Path(args.out).resolve()
+    refuse_link(args.out)
     if os.path.lexists(out):
         die(f"{out} exists; refusing to overwrite")
     if out.is_relative_to(base):
@@ -713,7 +730,10 @@ def main(argv):
         die("assemble needs --base and --out")
     if a.mode == "unix" and not a.base:
         die("Unix mode needs --base for compatibility checks")
-    return build(a) if a.cmd == "build" else assemble(a)
+    try:
+        return build(a) if a.cmd == "build" else assemble(a)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        die(str(error))
 
 
 if __name__ == "__main__":
