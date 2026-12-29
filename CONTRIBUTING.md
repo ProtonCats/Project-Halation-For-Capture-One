@@ -39,7 +39,9 @@ Remove user names, home paths, serial numbers and account details before posting
 - Every file carries an SPDX header: MIT for own code, LGPL-2.1-or-later for Wine patches.
 - Keep commits small, with messages that say what changed and why.
 - The test suite passes before a pull request.
-- Run `tools/install-hooks` once; every push then runs the leak check (`tools/prepush.py`), which refuses files outside the allow-list, binaries, key and token shapes and oversized files.
+- Run `tools/install-hooks` once; every push then runs the leak check (`tools/prepush.py`), which refuses files outside the allow-list, binaries, key and token shapes and oversized files. It needs two things from you:
+  - **A mail address that may be public.** Each commit carries the one git is set to. GitHub gives you a noreply address for this (Settings, Emails): `git config user.email "<your noreply address>"`. Commits you already made still carry the old one, also in their sign-off; `git reset --soft origin/main` and a new `git commit -s` replace them.
+  - **A list of your own private words,** such as your real name or your computer's name, one per line, in a file outside the repository: `export HALATION_FORBIDDEN=<that file>`. The check refuses a push without it.
 
 ## Sign your commits
 
