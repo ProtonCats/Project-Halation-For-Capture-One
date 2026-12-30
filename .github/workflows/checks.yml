@@ -22,7 +22,7 @@ jobs:
       - name: Lint
         run: |
           python3 -m pip install --quiet ruff==0.17.8
-          ruff check --select E4,E7,E9,F core tools tests repro setup run
+          ruff check --select E4,E7,E9,F core tools tests repro setup run tools/push
       - name: Tests
         run: python3 -m unittest discover -s tests
       - name: Leak check (paths, binaries, secrets, sizes)
