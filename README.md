@@ -51,6 +51,7 @@ Tested systems:
 | | Ubuntu 24.04 | Virtual machine | None | Launches |
 | **Arch** | Arch | Virtual machine | None | Launches |
 | | CachyOS | NVIDIA RTX 3090 | Hyprland | Works |
+| **openSUSE** | Tumbleweed | Virtual machine | None | Launches |
 
 "Launches" means Capture One reaches its welcome screen. Signing in was not tried.
 
