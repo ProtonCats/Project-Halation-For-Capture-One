@@ -84,6 +84,8 @@ class Parsers(unittest.TestCase):
         self.assertEqual(dp.saved_list(SYSTEM_REG, key), ["sRGB Color Space Profile.icm", "Old.icc"])
         self.assertEqual(dp.saved_list(SYSTEM_REG, key.replace("0000", "0001")), [])
         self.assertEqual(dp.saved_list(SYSTEM_REG, key.replace("0000", "0009")), [])
+        escaped = '[Software\\\\Test] 1\n"icmprofile"=str(7):"a\\\\0b\\0\\"quoted\\".icc\\0"\n'
+        self.assertEqual(dp.saved_list(escaped, r"Software\Test"), ["a\\0b", '"quoted".icc'])
 
     def test_a_value_that_names_a_key_is_not_taken_for_it(self):
         text = ('[Software\\\\Other] 1\n"note"="see [Software\\\\Test]"\n"ICMProfile"=str(7):"wrong.icc\\0"\n\n'
@@ -292,6 +294,13 @@ class ProfileOperations(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "install folder changed"):
                     dp.link(self.args)
                 self.assertEqual((self.install / "program.dll").read_bytes(), b"changed")
+
+    def test_link_refuses_already_changed_install_before_copying_profile(self):
+        (self.install / "program.dll").write_bytes(b"changed beforehand")
+        with self.assertRaises(profiles.Refused):
+            dp.link(self.args)
+        self.command.assert_not_called()
+        self.assertFalse((self.prefix / dp.COLOUR_DIR).exists())
 
     def test_manual_prefix_uses_shared_bundled_install_path_fallback(self):
         (self.prefix / profiles.MARKER).unlink()

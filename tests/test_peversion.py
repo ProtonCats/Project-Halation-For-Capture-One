@@ -74,6 +74,37 @@ class Version(unittest.TestCase):
         self.assertGreater(peversion.parts("1.10.0.0"), peversion.parts("1.9.99.99"))
         self.assertEqual(peversion.parts("16.9.0.3894"), (16, 9, 0, 3894))
 
+    def test_id_1_and_second_language_are_found_past_earlier_entries(self):
+        # Build a PE whose RT_VERSION directory has a named entry before ID 1, and two languages under ID 1
+        # where the first language points to garbage and the second holds the real VS_VERSION_INFO block.
+        good = struct.pack("<HHH", 92, 52, 0) + "VS_VERSION_INFO\0".encode("utf-16-le") + bytes(2) \
+            + struct.pack("<IIII", SIGNATURE, 0x10000, 3 << 16 | 4, 5 << 16 | 6) + bytes(36)
+        bad = b"\x00" * 92
+        # Offsets within .rsrc (VA 0x1000):
+        # 0x00: root (1 entry -> 0x18)
+        # 0x18: name dir (1 named + 1 numbered -> 0x38, 0x50)
+        # 0x38: named's lang dir (1 entry -> data at 0x70)
+        # 0x50: ID 1's lang dir (2 entries -> bad at 0x70, good at 0x80)
+        # 0x70: bad data entry -> 0x90; 0x80: good data entry -> 0x90 + len(bad)
+        root = resource_level(16, 0x80000018)
+        name_dir = struct.pack("<IIHHHHIIII", 0, 0, 0, 0, 1, 1, 0x80000000, 0x80000038, 1, 0x80000050)
+        named_lang = resource_level(1033, 0x70)
+        id1_lang = struct.pack("<IIHHHHIIII", 0, 0, 0, 0, 0, 2, 1031, 0x70, 1033, 0x80)
+        bad_entry = struct.pack("<IIII", 0x1000 + 0x90, len(bad), 0, 0)
+        good_entry = struct.pack("<IIII", 0x1000 + 0x90 + len(bad), len(good), 0, 0)
+        body = root + name_dir + named_lang + id1_lang + bad_entry + good_entry + bad + good
+        head = bytearray(0x200)
+        head[:2] = b"MZ"
+        struct.pack_into("<I", head, 0x3C, 0x80)
+        head[0x80:0x84] = b"PE\0\0"
+        struct.pack_into("<HH", head, 0x84, 0x8664, 1)
+        struct.pack_into("<HHH", head, 0x94, 0xF0, 0, 0x20B)
+        directories = 0x98 + 112
+        struct.pack_into("<I", head, directories - 4, 16)
+        struct.pack_into("<II", head, directories + 16, 0x1000, len(body))
+        struct.pack_into("<8sIIII", head, 0x98 + 0xF0, b".rsrc", len(body), 0x1000, len(body), 0x200)
+        self.assertEqual(peversion.version_in(bytes(head) + body), "3.4.5.6")
+
 
 class ProgramVersion(unittest.TestCase):
     def setUp(self):
