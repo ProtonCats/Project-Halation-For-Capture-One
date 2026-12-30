@@ -168,11 +168,12 @@ diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
      if (region) NtGdiExtSelectClipRgn( surface->hdc_dst, region, RGN_COPY );
  
      if (update_layered_overlay_shape( surface, toplevel ))
-@@ -1099,6 +1150,7 @@
+@@ -1099,6 +1150,8 @@
      }
  
      if (!surface->window && !(surface->window = create_client_window( hwnd, surface->rect, &visual, colormap ))) goto failed;
-+    surface->visual = surface->other_process ? default_visual : visual;
++    if (!surface->other_process) surface->visual = visual;
++    else if (!get_window_visual( surface->window, &surface->visual )) surface->visual = default_visual;
  
      TRACE( "Created %s for client window %lx\n", debugstr_client_surface( &surface->client ), surface->window );
      *client = &surface->client;

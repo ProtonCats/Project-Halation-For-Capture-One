@@ -40,7 +40,7 @@ master as of 2026-11 has the same condition in swapchain_gl_present().
 +        return false;
 +    if (client_rect.right != desc->backbuffer_width || client_rect.bottom != desc->backbuffer_height)
 +        return false;
-+    if (!EqualRect(src_rect, dst_rect))
++    if (IsRectEmpty(src_rect) || !EqualRect(src_rect, dst_rect))
 +        return false;
 +    SetRect(full_src, 0, 0, desc->backbuffer_width, desc->backbuffer_height);
 +    *full_dst = *full_src;
@@ -50,7 +50,7 @@ master as of 2026-11 has the same condition in swapchain_gl_present().
  static void swapchain_gl_present(struct wined3d_swapchain *swapchain,
          const RECT *src_rect, const RECT *dst_rect, unsigned int swap_interval, uint32_t flags)
  {
-@@ -1379,7 +1397,18 @@
+@@ -1379,7 +1397,20 @@
      }
      else
      {
@@ -58,7 +58,9 @@ master as of 2026-11 has the same condition in swapchain_gl_present().
 +
          pixel_format = &wined3d_adapter_gl(swapchain->device->adapter)->pixel_formats[context_gl->pixel_format];
 +        /* A copy back buffer holds the whole frame, so a partial unscaled present can swap all of it on GL. */
-+        if (pixel_format->swap_method != WGL_SWAP_COPY_ARB && swapchain_present_is_partial_copy(swapchain, dst_rect)
++        if (context_gl->dc != wined3d_device_gl(swapchain->device)->backup_dc
++                && pixel_format->swap_method != WGL_SWAP_COPY_ARB
++                && swapchain_present_is_partial_copy(swapchain, dst_rect)
 +                && swapchain_present_full_rects(swapchain, src_rect, dst_rect, &full_src, &full_dst))
 +        {
 +            TRACE("Partial copy present %s shown as the full frame %s.\n",

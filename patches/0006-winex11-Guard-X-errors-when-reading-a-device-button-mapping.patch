@@ -24,7 +24,7 @@ Applies to: Valve Wine fda79a5 (GE-Proton11-12) and Wine master as of 2026-11.
 
 --- a/dlls/winex11.drv/mouse.c
 +++ b/dlls/winex11.drv/mouse.c
-@@ -264,12 +264,34 @@
+@@ -264,12 +264,38 @@
      free( InterlockedExchangePointer( (void**)&pointer_mapping, tmp ) );
  }
  
@@ -55,7 +55,11 @@ Applies to: Valve Wine fda79a5 (GE-Proton11-12) and Wine master as of 2026-11.
 +    {
 +        X11DRV_expect_error( display, device_mapping_error, NULL );
 +        device = pXOpenDevice( display, deviceid );
-+        if (X11DRV_check_error()) device = NULL;
++        if (X11DRV_check_error())
++        {
++            if (device) close_device( display, device );
++            device = NULL;
++        }
 +    }
 +    if (!device)
      {
