@@ -122,6 +122,11 @@ class Setup(unittest.TestCase):
                 if stage == "installer":
                     self.install.mkdir(parents=True, exist_ok=True)
                     (self.install / "program.dll").write_bytes(b"installed")
+                    if self.profile.get("program") and not getattr(self, "omit_program", False) \
+                            and self.profile["program"] not in self.install_files:
+                        prog = self.install / self.profile["program"]
+                        prog.parent.mkdir(parents=True, exist_ok=True)
+                        prog.write_bytes(b"installed program")
                     for relative, data in self.install_files.items():
                         (self.install / relative).parent.mkdir(parents=True, exist_ok=True)
                         (self.install / relative).write_bytes(data)
@@ -1498,6 +1503,67 @@ class Setup(unittest.TestCase):
         self.prepare_runtime(recorded=False)
         self.assertEqual(self.finish(), 0, self.errors.getvalue())
         self.assertFalse(self.marker.exists())
+
+    def test_apply_refuses_installer_that_omits_profile_program(self):
+        self.profile["program"] = "bin/app.exe"
+        self.write_profile()
+        self.omit_program = True
+        with self.assertRaisesRegex(SystemExit, "installer did not create bin/app.exe"):
+            self.apply()
+        self.assertFalse(self.marker.exists())
+
+    def test_windows_finally_preserves_original_error_and_skips_wait_on_timeout(self):
+        self.apply()
+        waits = []
+        def fail_with_hung_server(cmd, **kwargs):
+            if Path(cmd[0]).name == "wineserver":
+                waits.append(cmd)
+                raise SystemExit("runner.py: timed out (300s): wineserver -w")
+            raise SystemExit("runner.py: timed out (1800s): installer.exe")
+        with patch.object(st.runner, "run", side_effect=fail_with_hung_server):
+            with self.assertRaisesRegex(SystemExit, "1800s"):
+                st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["installer.exe"]))
+        self.assertEqual(waits, [])
+
+        def fail_then_wait_error(cmd, **kwargs):
+            if Path(cmd[0]).name == "wineserver":
+                waits.append(cmd)
+                raise OSError("wineserver gone")
+            raise ValueError("original step error")
+        with patch.object(st.runner, "run", side_effect=fail_then_wait_error):
+            with self.assertRaisesRegex(ValueError, "original step error"):
+                st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["winecfg"]))
+        self.assertEqual(len(waits), 1)
+
+    def test_reg_delete_pins_c_locale(self):
+        seen_env = []
+        def process(cmd, **kwargs):
+            if len(cmd) > 2 and cmd[1:3] == ["reg", "delete"]:
+                seen_env.append((kwargs["env"].get("LC_ALL"), kwargs["env"].get("LANG")))
+                return subprocess.CompletedProcess(cmd, 1, stdout="reg: Unable to find the specified registry value\n")
+            return self.process(cmd, **kwargs)
+        with patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8", "LANG": "de_DE.UTF-8"}), \
+                patch.object(st.px.subprocess, "run", side_effect=process):
+            self.assertEqual(self.apply(), 0)
+        self.assertEqual(seen_env, [("C", "C")])
+
+    def test_follow_skips_when_prefix_settled_before_lock(self):
+        self.follows()
+        self.runner_file(2000)
+        raw = self.profile_file.read_bytes()
+        said = []
+        @contextlib.contextmanager
+        def settle_before_lock():
+            note = self.prefix / ".update-timestamp"
+            note.write_text("2000\n")
+            record = json.loads(self.marker.read_text())
+            record.update(wine_inf=2000, wine_inf_noted=note.stat().st_mtime_ns)
+            st.write_marker(self.prefix, record)
+            yield
+        with patch.object(st, "write_settings") as write:
+            st.follow(self.prefix, self.runner, raw, settle_before_lock(), said.append)
+        write.assert_not_called()
+        self.assertEqual(said, [])
 
 
 if __name__ == "__main__":
