@@ -9,6 +9,9 @@ How each piece of Halation works, for contributors and anyone curious. The front
 - **A changed step** is refused, naming the folder to remove before retrying. A finished prefix never is: setup says why it left it as it is, because it holds the app, its settings and its activation.
 - **A new runner** replaces the old one in a single setup, see [Renewing the runner](#renewing-the-runner).
 - **Launch** checks the installed files before and after; arguments after `./run --` are passed to the program.
+- **Files** named before `--` are handed to the program as Windows paths on Wine's `Z:` drive, which is `/`.
+- **Already open.** When something runs in the prefix, `./run` starts the program beside it (`core/prefix.py run --join`, Proton's `runinprefix`); Proton's default would wait until everything there has ended.
+- **Scale.** `./run --scale 150` writes the prefix's `LogPixels` (96 is 100 %) before the start. It needs the program closed, and does nothing when the value is already there.
 
 ## Repro programs
 

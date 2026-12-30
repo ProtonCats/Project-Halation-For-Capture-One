@@ -347,10 +347,52 @@ def opencl_vendors(data):
     return target if icds else None
 
 
+def windows_path(name):
+    """A file or folder of this computer as programs in the prefix see it, through Wine's Z: drive."""
+    path = Path(name).absolute()
+    if not path.exists():
+        raise ValueError(f"no such file: {name}")
+    return "Z:" + str(path).replace("/", "\\")
+
+
+def saved_dpi(pfx):
+    """The DPI the prefix draws with; 96, Windows' 100 %, when it names none."""
+    section = ""
+    for line in (pfx / "user.reg").read_text(errors="replace").splitlines():
+        if line.startswith("["):
+            section = line.partition("]")[0]
+        elif section == r"[Control Panel\\Desktop" and line.startswith('"LogPixels"=dword:'):
+            return int(line.rpartition(":")[2], 16)
+    return 96
+
+
+def percentage(text):
+    if not (text.isdecimal() and 100 <= int(text) <= 400):
+        raise argparse.ArgumentTypeError(f"a whole number from 100 to 400, not {text!r}")
+    return int(text)
+
+
+def set_scale(runner_dir, pfx, install_dir, percent):
+    """Draw programs in the prefix at percent of Windows' normal size, from their next start."""
+    dpi = round(96 * percent / 100)
+    if saved_dpi(pfx) == dpi:
+        return
+    process = prefix.in_use(pfx)
+    if process:
+        raise ValueError(f"close the app before changing its scale ({process} still runs in the prefix)")
+    print(f"run: setting the scale to {percent} %, this can take 15 seconds", file=sys.stderr, flush=True)
+    profiles.windows(runner_dir, pfx, install_dir, lambda step: step(
+        ["reg", "add", "HKCU\\Control Panel\\Desktop", "/v", "LogPixels", "/t", "REG_DWORD", "/d", str(dpi), "/f"],
+        quiet=True))
+
+
 def run_main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     boundary = argv.index("--") if "--" in argv else len(argv)
     parser = argparse.ArgumentParser(description="Launch the installed profile")
+    parser.add_argument("files", nargs="*", help="files to open in the program, such as a catalog or a session")
+    parser.add_argument("--scale", type=percentage, metavar="PERCENT",
+                        help="size of the interface, 100 to 400; kept for later starts")
     parser.add_argument("--data")
     parser.add_argument("--profile", help="the profile.json that setup was given")
     parser.add_argument("--display", choices=["x11", "wayland"], default="x11")
@@ -375,6 +417,10 @@ def run_main(argv=None):
         program = executable(data / "pfx", profile)
         profiles.follow(data / "pfx", data / "runners/patched", raw, rebuild.lock(data),
                         lambda text: print(f"run: {text}", file=sys.stderr, flush=True))
+        files = [windows_path(name) for name in args.files]
+        if args.scale:
+            with rebuild.lock(data):
+                set_scale(data / "runners/patched", data / "pfx", profile["install_dir"], args.scale)
         vendors = opencl_vendors(data)
         if vendors is None:
             print("run: the host lists no OpenCL driver (/etc/OpenCL/vendors); image processing stays on the CPU",
@@ -388,7 +434,8 @@ def run_main(argv=None):
                             *(["--opencl-vendors", str(vendors)] if vendors else []),
                             *(["--wined3d"] if renderer == "wined3d" else []),
                             *(["--swap"] if args.swap else []),
-                            "--", str(program), *argv[boundary + 1:]])
+                            *(["--join"] if prefix.in_use(data / "pfx") else []),
+                            "--", str(program), *files, *argv[boundary + 1:]])
     except (OSError, ValueError, KeyError, TypeError, SystemExit) as exc:
         if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
             raise

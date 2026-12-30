@@ -926,6 +926,47 @@ class Entry(unittest.TestCase):
         program.symlink_to(self.installer)
         self.assertEqual(en.run_main(["--data", str(self.data)]), 2)
 
+    def test_run_opens_files_of_this_computer_through_drive_z(self):
+        self.assertEqual(self.setup(), 0)
+        session = self.root / "A shoot" / "A shoot.cosessiondb"
+        self.put(session, b"session")
+        with patch.object(en.prefix, "main", return_value=0) as start:
+            self.assertEqual(en.run_main(["--data", str(self.data), str(session), "--", "--extra"]), 0)
+        args = start.call_args.args[0]
+        self.assertEqual(args[args.index("--") + 2:], ["Z:" + str(session).replace("/", "\\"), "--extra"])
+        with patch.object(en.prefix, "main") as start:
+            self.assertEqual(en.run_main(["--data", str(self.data), str(self.root / "absent")]), 2)
+        start.assert_not_called()
+        self.assertIn("run: no such file: ", self.stderr.getvalue())
+
+    def test_run_joins_an_app_that_is_already_open(self):
+        self.assertEqual(self.setup(), 0)
+        for running, joined in ((None, False), ("app.exe, 1", True)):
+            with self.subTest(running=running), patch.object(en.prefix, "in_use", return_value=running), \
+                    patch.object(en.prefix, "main", return_value=0) as start:
+                self.assertEqual(en.run_main(["--data", str(self.data)]), 0)
+                self.assertEqual("--join" in start.call_args.args[0], joined)
+
+    def test_run_writes_the_scale_only_when_it_differs(self):
+        self.assertEqual(self.setup(), 0)
+        registry = self.data / "pfx/user.reg"
+        written = []
+        def windows(runner_dir, pfx, install_dir, action):
+            action(lambda command, **kwargs: written.append(command[-2]))
+        def run(*args):
+            written.clear()
+            with patch.object(en.profiles, "windows", side_effect=windows), patch.object(en.prefix, "main", return_value=0):
+                return en.run_main(["--data", str(self.data), *args])
+        registry.write_text("")
+        self.assertEqual((run(), written), (0, []))
+        self.assertEqual((run("--scale", "100"), written), (0, []))
+        self.assertEqual((run("--scale", "150"), written), (0, ["144"]))
+        registry.write_text('[Control Panel\\\\Desktop] 1\n"LogPixels"=dword:00000090\n')
+        self.assertEqual((run("--scale", "150"), written), (0, []))
+        self.assertEqual((run("--scale", "100"), written), (0, ["96"]))
+        with patch.object(en.prefix, "in_use", return_value="CaptureOne.exe, 1"):
+            self.assertEqual((run("--scale", "200"), written), (2, []))
+
     def test_setup_writes_the_settings_again_over_another_runner(self):
         pfx, _ = self.finished()
         self.real_apply()
