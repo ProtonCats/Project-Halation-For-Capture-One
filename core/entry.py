@@ -12,7 +12,7 @@ import sys
 import struct
 import time
 
-from . import prefix, rebuild, runner, setup as profiles
+from . import prefix, rebuild, runner, setup as profiles, vulkan
 
 PROJECT_SLUG = "halation-layer"
 REPO = Path(__file__).resolve().parents[1]
@@ -354,7 +354,8 @@ def run_main(argv=None):
     parser.add_argument("--data")
     parser.add_argument("--profile", help="the profile.json that setup was given")
     parser.add_argument("--display", choices=["x11", "wayland"], default="x11")
-    parser.add_argument("--renderer", choices=["default", "wined3d"], default="default")
+    parser.add_argument("--renderer", choices=["default", "dxvk", "wined3d"], default="default",
+                        help="default is DXVK, or Wine's own Direct3D where no graphics card can run DXVK")
     parser.add_argument("--swap", action="store_true", help="let the program be swapped out")
     args = parser.parse_args(argv[:boundary])
     try:
@@ -378,10 +379,14 @@ def run_main(argv=None):
         if vendors is None:
             print("run: the host lists no OpenCL driver (/etc/OpenCL/vendors); image processing stays on the CPU",
                   file=sys.stderr)
+        renderer = args.renderer
+        if renderer == "default" and (why := vulkan.dxvk_unsupported()):
+            print(f"run: {why}; using Wine's own Direct3D (--renderer dxvk overrides this)", file=sys.stderr)
+            renderer = "wined3d"
         return prefix.main(["run", "--runner", str(data / "runners/patched"), "--prefix", str(data / "pfx"),
                             "--profile", str(profile_file), "--display", args.display,
                             *(["--opencl-vendors", str(vendors)] if vendors else []),
-                            *(["--wined3d"] if args.renderer == "wined3d" else []),
+                            *(["--wined3d"] if renderer == "wined3d" else []),
                             *(["--swap"] if args.swap else []),
                             "--", str(program), *argv[boundary + 1:]])
     except (OSError, ValueError, KeyError, TypeError, SystemExit) as exc:

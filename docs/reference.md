@@ -162,6 +162,8 @@ Profile launches also watch `install_dir`, resolved inside the prefix, before an
 
 `./run --display wayland --renderer wined3d` selects Wine's own Direct3D. It reaches WPF only when the prefix lets WPF use the GPU; the Capture One profile draws WPF in software (`DisableHWAcceleration=1`). Application rendering through `./run` remains untested; the measured run used the lab harness.
 
+**A card DXVK cannot use.** `./run` asks Vulkan first. When no graphics card has the extensions DXVK 3 requires, or NVIDIA's driver is older than 575, it says so and uses Wine's own Direct3D, as on a Debian 13 virtual machine. `--renderer dxvk` keeps DXVK. When the question cannot be answered, nothing changes.
+
 **No swap for the program.** `./run` starts the program in a scope of the user's systemd with `MemorySwapMax=0`, so its memory stays in RAM. On a desktop that swaps eagerly (a full zram device, `vm.swappiness` at 100) the program was paged out while memory was free, and its interface then waited on the disk: 5.1 GB swapped and 117 major faults a second in one 67-minute editing session. Whether this removes the late-session slowness is not yet measured.
 
 - **The cost:** when the PC runs out of memory, the kernel ends the program instead of slowing it. On a PC with little RAM, start with `./run --swap` (or `core/prefix.py run --swap`), which starts it as before.

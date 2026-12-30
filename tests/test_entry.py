@@ -1235,6 +1235,7 @@ class Entry(unittest.TestCase):
                 code = en.profiles.treehash.main(cmd[2:])
             return subprocess.CompletedProcess(cmd, code, stdout=output.getvalue())
         with patch.object(en.prefix.subprocess, "run", side_effect=execute), \
+             patch.object(en.vulkan, "dxvk_unsupported", return_value=None), \
              patch.dict(os.environ, {"PROTON_ENABLE_WAYLAND": "stale", "PROTON_USE_WINED3D": "stale",
                                      "WAYLAND_DISPLAY": "wayland-fixture", "DISPLAY": ":42"}):
             for options in ([], ["--display", "x11"], ["--display", "wayland"],
@@ -1261,6 +1262,16 @@ class Entry(unittest.TestCase):
             en.run_main(["--renderer", "invalid"])
         self.assertEqual(error.exception.code, 2)
         self.assertIn("--renderer: invalid choice", self.stderr.getvalue())
+
+    def test_a_card_dxvk_cannot_use_gets_wines_direct3d_unless_told_otherwise(self):
+        self.assertEqual(self.setup(), 0)
+        with patch.object(en.vulkan, "dxvk_unsupported", return_value="too old"), \
+             patch.object(en.prefix, "main", return_value=0) as launch:
+            for options, wined3d in ([], True), (["--renderer", "dxvk"], False):
+                with self.subTest(options=options):
+                    self.assertEqual(en.run_main(["--data", str(self.data), *options]), 0)
+                    self.assertEqual("--wined3d" in launch.call_args[0][0], wined3d)
+        self.assertIn("run: too old; using Wine's own Direct3D", self.stderr.getvalue())
 
     def test_default_data_directory_uses_the_shared_slug(self):
         with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.root / "xdg")}):
