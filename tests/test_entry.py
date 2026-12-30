@@ -938,6 +938,10 @@ class Entry(unittest.TestCase):
             self.assertEqual(en.run_main(["--data", str(self.data), str(self.root / "absent")]), 2)
         start.assert_not_called()
         self.assertIn("run: no such file: ", self.stderr.getvalue())
+        with self.assertRaisesRegex(ValueError, "no such file"):
+            en.windows_path("")
+        self.assertEqual(en.windows_path(str(session.parent / ".." / session.parent.name / session.name)),
+                         "Z:" + str(session).replace("/", "\\"))
 
     def test_run_joins_an_app_that_is_already_open(self):
         self.assertEqual(self.setup(), 0)
@@ -957,15 +961,20 @@ class Entry(unittest.TestCase):
             written.clear()
             with patch.object(en.profiles, "windows", side_effect=windows), patch.object(en.prefix, "main", return_value=0):
                 return en.run_main(["--data", str(self.data), *args])
+        self.assertEqual((run("--scale", "100"), written), (0, []))  # user.reg absent -> 96
         registry.write_text("")
         self.assertEqual((run(), written), (0, []))
         self.assertEqual((run("--scale", "100"), written), (0, []))
         self.assertEqual((run("--scale", "150"), written), (0, ["144"]))
-        registry.write_text('[Control Panel\\\\Desktop] 1\n"LogPixels"=dword:00000090\n')
+        self.assertEqual(en.prefix.runner_history(self.data / "pfx")["runner"], "Release-1")
+        registry.write_text('[Control Panel\\\\desktop] 1\n"logpixels"=dword:00000090\n')
         self.assertEqual((run("--scale", "150"), written), (0, []))
         self.assertEqual((run("--scale", "100"), written), (0, ["96"]))
         with patch.object(en.prefix, "in_use", return_value="CaptureOne.exe, 1"):
             self.assertEqual((run("--scale", "200"), written), (2, []))
+        (self.data / "pfx/.runner.json").write_text(json.dumps({"stamp": 999, "runner": "Release-9"}) + "\n")
+        self.assertEqual((run("--scale", "200"), written), (2, []))
+        self.assertIn("newer than Release-1", self.stderr.getvalue())
 
     def test_setup_writes_the_settings_again_over_another_runner(self):
         pfx, _ = self.finished()

@@ -349,20 +349,28 @@ def opencl_vendors(data):
 
 def windows_path(name):
     """A file or folder of this computer as programs in the prefix see it, through Wine's Z: drive."""
-    path = Path(name).absolute()
-    if not path.exists():
+    if not name:
         raise ValueError(f"no such file: {name}")
-    return "Z:" + str(path).replace("/", "\\")
+    path = os.path.abspath(name)
+    if not os.path.exists(path):
+        raise ValueError(f"no such file: {name}")
+    return "Z:" + path.replace("/", "\\")
 
 
 def saved_dpi(pfx):
     """The DPI the prefix draws with; 96, Windows' 100 %, when it names none."""
+    user_reg = pfx / "user.reg"
+    if not user_reg.is_file():
+        return 96
     section = ""
-    for line in (pfx / "user.reg").read_text(errors="replace").splitlines():
+    for line in user_reg.read_text(errors="replace").splitlines():
         if line.startswith("["):
-            section = line.partition("]")[0]
-        elif section == r"[Control Panel\\Desktop" and line.startswith('"LogPixels"=dword:'):
-            return int(line.rpartition(":")[2], 16)
+            section = line.partition("]")[0].lower()
+        elif section == r"[control panel\\desktop" and line.lower().startswith('"logpixels"=dword:'):
+            try:
+                return int(line.rpartition(":")[2], 16)
+            except ValueError:
+                return 96
     return 96
 
 
@@ -377,13 +385,21 @@ def set_scale(runner_dir, pfx, install_dir, percent):
     dpi = round(96 * percent / 100)
     if saved_dpi(pfx) == dpi:
         return
+    if not prefix.ready(pfx):
+        raise ValueError(f"{pfx} is not a ready prefix; run setup first")
+    stamp, name = prefix.runner_version(runner_dir)
+    if not prefix.forward_ok(pfx, stamp):
+        last = prefix.runner_history(pfx)["runner"]
+        raise ValueError(f"{pfx} was last used by {last}, newer than {name}; runner moves are forward only")
     process = prefix.in_use(pfx)
     if process:
         raise ValueError(f"close the app before changing its scale ({process} still runs in the prefix)")
     print(f"run: setting the scale to {percent} %, this can take 15 seconds", file=sys.stderr, flush=True)
-    profiles.windows(runner_dir, pfx, install_dir, lambda step: step(
-        ["reg", "add", "HKCU\\Control Panel\\Desktop", "/v", "LogPixels", "/t", "REG_DWORD", "/d", str(dpi), "/f"],
-        quiet=True))
+    def write(step):
+        prefix.record_runner(pfx, stamp, name)
+        step(["reg", "add", "HKCU\\Control Panel\\Desktop", "/v", "LogPixels", "/t", "REG_DWORD", "/d", str(dpi), "/f"],
+             quiet=True)
+    profiles.windows(runner_dir, pfx, install_dir, write)
 
 
 def run_main(argv=None):
