@@ -24,7 +24,7 @@ sudo dnf install git-core curl autoconf perl-interpreter bison flex make gcc cla
 
 Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your release from the [umu-launcher releases](https://github.com/Open-Wine-Components/umu-launcher/releases).
 
-**Debian 13 and Ubuntu 24.04** (checked in virtual machines up to the welcome window):
+**Debian 13 and Ubuntu 24.04**:
 
 ```sh
 sudo dpkg --add-architecture i386 && sudo apt update
@@ -45,6 +45,24 @@ sudo sed -i '/^#\[multilib\]/,/^#Include/s/^#//' /etc/pacman.conf && sudo pacman
 sudo pacman -S --needed git curl autoconf perl bison flex make gcc clang lld llvm binutils patch pkgconf python \
   umu-launcher libx11 libxi libxext libxrandr libxrender libxfixes libxcursor libxcomposite libxinerama \
   vulkan-icd-loader vulkan-headers wayland libxkbcommon ocl-icd opencl-headers freetype2 fontconfig dbus libglvnd
+```
+
+**openSUSE Tumbleweed:**
+
+```sh
+sudo zypper install git-core curl autoconf perl bison flex make gcc clang lld llvm binutils patch pkg-config python3 \
+  libX11-devel libXi-devel libXext-devel libXrandr-devel libXrender-devel libXfixes-devel libXcursor-devel \
+  libXcomposite-devel libXinerama-devel vulkan-devel wayland-devel libxkbcommon-devel libxkbregistry-devel \
+  ocl-icd-devel freetype2-devel fontconfig-devel dbus-1-devel libglvnd-devel glibc-devel \
+  glibc-32bit libgcc_s1-32bit libgnutls30-32bit libX11-6-32bit libXext6-32bit libfreetype6-32bit libvulkan1-32bit
+```
+
+openSUSE does not package `umu-launcher`. Install the `zipapp` file from its [releases page](https://github.com/Open-Wine-Components/umu-launcher/releases):
+
+```sh
+curl -LO https://github.com/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar
+tar -xf umu-launcher-1.4.4-zipapp.tar
+sudo install -m 755 umu/umu-run /usr/local/bin/umu-run
 ```
 
 **Bazzite** can't install these directly. One person got there [with a Fedora 43 distrobox](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9). Use the Fedora command above inside it. That report also installed `wine` and `wine32`; setup on a plain Fedora 43 does not need them ([#20](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/20)).
