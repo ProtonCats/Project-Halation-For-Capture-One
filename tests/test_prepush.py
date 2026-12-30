@@ -434,6 +434,39 @@ class PrepushTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIsNone(self.remote_head(bare))
 
+    def test_redact_respects_unicode_word_boundaries(self):
+        sys.path.insert(0, str(PUSH.parent))
+        import prepush
+        gate = prepush.Gate(ci=True, max_bytes=1024)
+        gate.terms = {"foo": 1}
+        self.assertEqual(gate.redact("docs/foo-fooé.md"), "docs/<term 1>-fooé.md")
+
+    def test_tree_mode_refuses_fifo_without_hanging(self):
+        self.commit({"docs/pipe": "placeholder\n"})
+        pipe = self.repo / "docs" / "pipe"
+        pipe.unlink()
+        os.mkfifo(pipe)
+        code, out = self.run_check("--tree", stdin="")
+        self.assertEqual(code, 1)
+        self.assertIn("binary: docs/pipe: special file", out)
+
+    def test_merge_commit_reports_each_blob_once(self):
+        self.git("checkout", "-q", "-b", "side")
+        self.commit({"docs/shared.md": "side\n"})
+        self.git("checkout", "-q", "main")
+        self.commit({"docs/other.md": "main\n"})
+        self.git("merge", "-q", "--no-commit", "--no-ff", "side")
+        (self.repo / "docs/shared.md").write_text(f"{TERM}\n")
+        self.git("add", "docs/shared.md")
+        self.git("commit", "-q", "-m", "merge")
+        head = self.git("rev-parse", "HEAD")
+        code, out = self.run_check(stdin=f"refs/heads/main {head} refs/heads/main {self.base}\n")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(out.splitlines()), 1, out)
+
+    def test_push_refuses_option_shaped_remote(self):
+        self.assertEqual(self.push("--force", "main").returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

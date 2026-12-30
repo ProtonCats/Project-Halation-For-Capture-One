@@ -33,7 +33,7 @@ def full_ref(name):
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1].startswith(("+", ":", "-")):
+    if len(argv) != 2 or argv[0].startswith("-") or argv[1].startswith(("+", ":", "-")):
         die("usage: push <remote> <ref>[:<dst>]  (no force, no deletion, no other arguments)")
     remote, spec = argv
     src, _, dst = spec.partition(":")
@@ -44,7 +44,7 @@ def main(argv):
     if not dst.startswith("refs/"):
         dst = ("refs/tags/" if local_ref.startswith("refs/tags/") else "refs/heads/") + dst
     local = out("git", "rev-parse", "--verify", local_ref)
-    listed = [l.split("\t") for l in out("git", "ls-remote", "--", remote, dst).splitlines()]
+    listed = [line.split("\t") for line in out("git", "ls-remote", "--", remote, dst).splitlines()]
     remote_sha = next((sha for sha, ref in listed if ref == dst), ZERO)
     line = f"{local_ref} {local} {dst} {remote_sha}\n"
     check = Path(__file__).resolve().parent / "prepush.py"
@@ -53,7 +53,7 @@ def main(argv):
         print(f"push: refused, leak check exit {r.returncode}", file=sys.stderr)
         return r.returncode
     return subprocess.run(["git", "-c", "push.followTags=false", "push", "--no-verify", "--no-follow-tags",
-                           "--recurse-submodules=no", remote, f"{local}:{dst}"]).returncode
+                           "--recurse-submodules=no", "--", remote, f"{local}:{dst}"]).returncode
 
 
 if __name__ == "__main__":

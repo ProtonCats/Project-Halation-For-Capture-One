@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -171,7 +172,7 @@ class Gate:
         """Paths and ref names can hold the very thing found; never print it."""
         for t in sorted(tokens(where), key=len, reverse=True):  # a dotted term before its parts
             if t in self.terms:
-                where = re.sub(rf"(?<![a-z0-9_]){re.escape(t)}(?![a-z0-9_])", f"<term {self.terms[t]}>", where, flags=re.I)
+                where = re.sub(rf"(?<!\w){re.escape(t)}(?!\w)", f"<term {self.terms[t]}>", where, flags=re.I)
         for kind, value, _ in self.ident:
             where = re.sub(re.escape(value), f"<{kind}>", where, flags=re.I)
         for rx, kind in SECRETS:
@@ -262,7 +263,9 @@ def check_push(gate, lines):
                 where = f"{c[:12]}:{path}"
                 gate.path(where, path)
                 if new_mode != "160000":
-                    blobs.setdefault(new_sha, []).append((where, path))
+                    entries = blobs.setdefault(new_sha, [])
+                    if (where, path) not in entries:
+                        entries.append((where, path))
     for sha, size, data in read_blobs(list(blobs), gate.max_bytes):
         for where, path in blobs[sha]:
             gate.blob(where, path, data, size)
@@ -275,21 +278,30 @@ def check_tree(gate):
             continue
         path = p.decode(errors="replace")
         full = os.path.join(top, os.fsdecode(p))
-        if not os.path.lexists(full):
+        try:
+            st = os.lstat(full)
+        except FileNotFoundError:
             continue  # tracked but deleted in the working tree: nothing to push from here
+        except OSError as e:
+            raise GateError(f"{path}: {e.strerror}")
         gate.path(path, path)
-        if os.path.islink(full):
+        if stat.S_ISLNK(st.st_mode):
             gate.text(path, os.readlink(full))
             continue
-        if os.path.isdir(full):
+        if stat.S_ISDIR(st.st_mode):
             continue  # a submodule or nested repository: its contents are not pushed with this repo
+        if not stat.S_ISREG(st.st_mode):
+            gate.add("binary", path, "special file")
+            continue
+        if st.st_size > gate.max_bytes:
+            gate.blob(path, path, b"", st.st_size)
+            continue
         try:
-            size = os.path.getsize(full)
             with open(full, "rb") as f:
                 data = f.read(gate.max_bytes + 1)
         except OSError as e:
             raise GateError(f"{path}: {e.strerror}")
-        gate.blob(path, path, data, size)
+        gate.blob(path, path, data, max(st.st_size, len(data)))
 
 
 def main(argv=None):

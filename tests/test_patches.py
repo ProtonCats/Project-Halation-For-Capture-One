@@ -8,6 +8,10 @@ PATCHES = sorted((Path(__file__).resolve().parents[1] / "patches").glob("*.patch
 HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
+HEADER_PREFIXES = ("diff --git ", "--- ", "+++ ", "index ", "new file ", "deleted file ",
+                   "old mode ", "new mode ", "similarity ", "rename ", "Binary files ")
+
+
 def hunk_errors(text):
     """Hunks whose header line counts disagree with the lines that follow it."""
     errors, lines = [], text.splitlines()
@@ -18,7 +22,7 @@ def hunk_errors(text):
         old, new = int(m[1] or 1), int(m[2] or 1)
         o = n = 0
         for body in lines[i + 1:]:
-            if o == old and n == new:
+            if HUNK.match(body) or body.startswith(HEADER_PREFIXES):
                 break
             kind = body[:1]
             if kind in (" ", ""):
@@ -67,6 +71,9 @@ class PatchHunks(unittest.TestCase):
         good = "@@ -1,2 +1,2 @@\n a\n-b\n+c\n"
         self.assertEqual(hunk_errors(good), [])
         self.assertTrue(hunk_errors(good.replace("+1,2", "+1,3")))
+        self.assertTrue(hunk_errors(good.replace("-1,2 +1,2", "-1,1 +1,1")))
+        next_file = "@@ -1,2 +1,2 @@\n a\n--- a/other.c\n+++ b/other.c\n"
+        self.assertTrue(hunk_errors(next_file))
 
 
 if __name__ == "__main__":
