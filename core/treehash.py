@@ -45,11 +45,13 @@ def _entry(path, rel):
 
 def snapshot(root):
     """Return entries for root and its descendants, sorted by path."""
-    if not os.path.isdir(root) or os.path.islink(root):
+    root_path = os.fspath(root)
+    trimmed = root_path.rstrip(os.sep) or root_path
+    if not os.path.isdir(trimmed) or os.path.islink(trimmed):
         raise NotADirectoryError(f"not a directory: {root}")
-    out = [_entry(root, ".")]
+    out = [_entry(trimmed, ".")]
 
-    waiting = [(root, "")]  # a list, not calls: a tree may be deeper than the interpreter's limit
+    waiting = [(trimmed, "")]  # a list, not calls: a tree may be deeper than the interpreter's limit
     while waiting:
         folder, prefix = waiting.pop()
         with os.scandir(folder) as it:

@@ -76,13 +76,19 @@ def host_profile(given):
             die(f"{given}: no such file")
         return p.name, p.read_bytes(), "--profile"
     if shutil.which("colormgr"):
-        r = subprocess.run(["colormgr", "get-devices-by-kind", "display"], capture_output=True, text=True)
-        path = colord_profile(r.stdout) if r.returncode == 0 else None
+        try:
+            r = subprocess.run(["colormgr", "get-devices-by-kind", "display"], capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            r = None
+        path = colord_profile(r.stdout) if r and r.returncode == 0 else None
         if path and Path(path).is_file():
             return Path(path).name, Path(path).read_bytes(), "colord"
     if shutil.which("xprop") and os.environ.get("DISPLAY"):
-        r = subprocess.run(["xprop", "-root", "-notype", "_ICC_PROFILE"], capture_output=True, text=True)
-        data = xprop_profile(r.stdout) if r.returncode == 0 else None
+        try:
+            r = subprocess.run(["xprop", "-root", "-notype", "_ICC_PROFILE"], capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            r = None
+        data = xprop_profile(r.stdout) if r and r.returncode == 0 else None
         if data:
             return "x11-root-display.icc", data, "X11 _ICC_PROFILE"
     return None
@@ -108,10 +114,29 @@ def section(reg_text, key_path):
 
 def saved_list(reg_text, key_path, value="ICMProfile"):
     """A REG_MULTI_SZ value from a saved registry file (str(7):"a\\0b\\0" form)."""
-    m = re.search(r'^"' + value + r'"=str\(7\):"(.*)"\s*$', section(reg_text, key_path), re.M)  # \s: a file with CRLF
+    m = re.search(r'^"' + re.escape(value) + r'"=str\(7\):"(.*)"\s*$', section(reg_text, key_path), re.I | re.M)  # \s: a file with CRLF
     if not m:
         return []
-    return [s for s in m.group(1).replace('\\"', '"').replace("\\\\", "\\").split("\\0") if s]
+    raw = m.group(1)
+    entries, buf, i = [], [], 0
+    while i < len(raw):
+        if raw[i] == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            if nxt == "0":
+                if buf:
+                    entries.append("".join(buf))
+                    buf.clear()
+            elif nxt in ("\\", '"'):
+                buf.append(nxt)
+            else:
+                buf.append(raw[i:i + 2])
+            i += 2
+        else:
+            buf.append(raw[i])
+            i += 1
+    if buf:
+        entries.append("".join(buf))
+    return entries
 
 
 def keys_for(scope, index):
@@ -131,8 +156,8 @@ def checked_prefix(runner, prefix):
     else:
         from setup import protected_install
     stamp, name = px.checked_version(runner, prefix)
-    relative, _ = protected_install(prefix)
-    return relative, stamp, name
+    relative, recorded = protected_install(prefix)
+    return relative, stamp, name, recorded
 
 
 def registry(prefix, name):
@@ -170,7 +195,7 @@ def link(a):
     if not (runner / "files/bin/wine").is_file():
         die(f"{runner} has no files/bin/wine")
     saved_text = {name: registry(prefix, name) for name in ("system.reg", "user.reg")}
-    relative, stamp, runner_name = checked_prefix(runner, prefix)
+    relative, stamp, runner_name, recorded = checked_prefix(runner, prefix)
     found = host_profile(a.profile)
     if not found:
         print("no host monitor profile (none given, colord has none, X11 root has none); nothing changed")
@@ -213,11 +238,11 @@ def link(a):
         from .setup import guarded, replace_file
     else:
         from setup import guarded, replace_file
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not destination(prefix, name).exists():
-        replace_file(dest, data)
-        dest.chmod(0o644)
     def execute():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not destination(prefix, name).exists():
+            replace_file(dest, data)
+            dest.chmod(0o644)
         px.record_runner(prefix, stamp, runner_name)
         try:
             for key, names in plan:
@@ -238,7 +263,8 @@ def link(a):
             except subprocess.TimeoutExpired:
                 print("the prefix is still in use; the values are live and are saved when it exits", file=sys.stderr)
         return 0
-    return guarded(prefix, relative, execute)
+    record = recorded if isinstance(recorded, dict) and "install_tree" in recorded else None
+    return guarded(prefix, relative, execute, record=record)
 
 
 def show(a):

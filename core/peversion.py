@@ -41,19 +41,27 @@ def version_in(data):
             return (struct.unpack_from("<II", data, directory + 16 + number * 8) for number in range(named + numbered))
 
         at = next((place for kind, place in entries(root) if kind == VERSION_RESOURCE), None)
-        for _ in range(2):  # the first name, then its first language
-            if at is None or not at & 0x80000000:
-                return None
-            at = next((place for _, place in entries(root + (at & 0x7FFFFFFF))), None)
-        if at is None or at & 0x80000000:
+        if at is None or not at & 0x80000000:
             return None
-        block = offset(struct.unpack_from("<I", data, root + at)[0])
-        if data[block + 6:block + 38] != "VS_VERSION_INFO\0".encode("utf-16-le"):
-            return None
-        signature, structure, high, low = struct.unpack_from("<IIII", data, block + FIXED)
-        if (signature, structure) != (SIGNATURE, 0x10000):
-            return None
-        return f"{high >> 16}.{high & 0xFFFF}.{low >> 16}.{low & 0xFFFF}"
+        # Prefer standard VS_VERSION_INFO resource ID 1, then fall back to any other name/language entry.
+        name_entries = list(entries(root + (at & 0x7FFFFFFF)))
+        name_entries.sort(key=lambda item: item[0] != 1)
+        for _, name_place in name_entries:
+            if not name_place & 0x80000000:
+                continue
+            for _, lang_place in entries(root + (name_place & 0x7FFFFFFF)):
+                if lang_place & 0x80000000:
+                    continue
+                try:
+                    block = offset(struct.unpack_from("<I", data, root + lang_place)[0])
+                    if data[block + 6:block + 38] != "VS_VERSION_INFO\0".encode("utf-16-le"):
+                        continue
+                    signature, structure, high, low = struct.unpack_from("<IIII", data, block + FIXED)
+                    if (signature, structure) == (SIGNATURE, 0x10000):
+                        return f"{high >> 16}.{high & 0xFFFF}.{low >> 16}.{low & 0xFFFF}"
+                except (struct.error, ValueError):
+                    continue
+        return None
     except (struct.error, ValueError):
         return None
 
