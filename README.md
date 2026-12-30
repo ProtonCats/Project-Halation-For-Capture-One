@@ -42,15 +42,15 @@ Known limitations:
 
 Tested systems:
 
-| System | Graphics and desktop | Status |
-|---|---|---|
-| Nobara 44 | NVIDIA RTX 3090, Hyprland | Works |
-| Bazzite 44 | Radeon RX 9070 XT, COSMIC | Works |
-| CachyOS | NVIDIA RTX 3090, Hyprland | Works |
-| Fedora 43 | Virtual machine | Launches |
-| Ubuntu 24.04 | Virtual machine | Launches |
-| Debian 13 | Virtual machine | Launches |
-| Arch | Virtual machine | Launches |
+| Family | System | Graphics | Desktop | Status |
+|---|---|---|---|---|
+| **Fedora** | Fedora 43 | Virtual machine | None | Launches |
+| | Nobara 44 | NVIDIA RTX 3090 | Hyprland | Works |
+| | Bazzite 44 | Radeon RX 9070 XT | COSMIC | Works |
+| **Debian** | Debian 13 | Virtual machine | None | Launches |
+| | Ubuntu 24.04 | Virtual machine | None | Launches |
+| **Arch** | Arch | Virtual machine | None | Launches |
+| | CachyOS | NVIDIA RTX 3090 | Hyprland | Works |
 
 "Launches" means Capture One reaches its welcome screen. Signing in was not tried.
 
