@@ -4,7 +4,7 @@ How each piece of Halation works, for contributors and anyone curious. The front
 
 ## Setup and run
 
-- **Data folder.** `$XDG_DATA_HOME/halation-layer`, or the local data directory `halation-layer` when that variable is unset; `--data <dir>` selects another location for both commands.
+- **Data folder.** `$XDG_DATA_HOME/halation-layer`, or `~/.local/share/halation-layer` when that variable is unset; `--data <dir>` selects another location for both commands.
 - **Before starting**, setup checks the required build dependencies. It reports each step's time and skips steps it has already verified.
 - **A changed step** is refused, naming the folder to remove before retrying. A finished prefix never is: setup says why it left it as it is, because it holds the app, its settings and its activation.
 - **A new runner** replaces the old one in a single setup, see [Renewing the runner](#renewing-the-runner).
@@ -65,11 +65,11 @@ core/runner.py build --mode unix --pins core/runner/ge-proton11-12.json --work /
 core/runner.py assemble --mode unix --pins core/runner/ge-proton11-12.json --work /tmp/runner-work-unix --base runners/patched-pe --out runners/patched
 ```
 
-**Tools and packages.** Unix mode requires bash, patch, pkg-config and GNU objdump in addition to the PE tools. Install development packages for X11, Xi, Xext, Xrandr, Xrender, Xfixes, Xcursor, Xcomposite, Xinerama, Vulkan, Wayland client, xkbcommon, xkbregistry, OpenCL (the ICD loader, `pkg-config OpenCL`), FreeType, fontconfig, D-Bus and EGL, plus libc development files. `./setup` names every missing one before any work.
+**Tools and packages.** Unix mode requires bash, patch, pkg-config and GNU objdump in addition to the PE tools. Install development packages for X11, Xi, Xext, Xrandr, Xrender, Xfixes, Xcursor, Xcomposite, Xinerama, Vulkan, Wayland client, xkbcommon, xkbregistry, OpenCL (the ICD loader, `pkg-config OpenCL`), FreeType, fontconfig, D-Bus and EGL, plus libc development files and the 32-bit runtime libraries needed for prefix setup. `./setup` checks the required tools and `pkg-config` development packages before any work; libc headers and 32-bit runtime libraries are not checked by `pkg-config`.
 
-**Build environment.** Job 17 used autoconf 2.72 and LLVM 22. Build in a Proton-compatible runtime/sysroot; arbitrary host builds can require newer system libraries.
+**Build environment.** Verified with autoconf 2.72 and LLVM 22. Build in a Proton-compatible runtime/sysroot; arbitrary host builds can require newer system libraries.
 
-**Pinned inputs.** The mode pins GE's prep script and source tree, staging, Wine, WineOpenXR tree and Vulkan XML bytes, and runs only GE's Wine preparation in a disposable checkout. It uses Job 17's `autoconf -f && autoheader -f` regeneration.
+**Pinned inputs.** The mode pins GE's prep script and source tree, staging, Wine, WineOpenXR tree and Vulkan XML bytes, and runs only GE's Wine preparation in a disposable checkout. It regenerates configure with `autoconf -f && autoheader -f`.
 
 **Outputs.** It builds `win32u.so`, `winex11.so`, `winex11.drv`, `winewayland.so`, `winewayland.drv`, `wined3d.dll`, `opencl.so` and `opencl.dll`, retaining dependency builds privately.
 
@@ -144,7 +144,7 @@ Anything else is refused and left as it is, with its reason: the same or a lower
 
 - **Once only:** a record made before versions were recorded, over a folder that has changed since, counts a changed program file instead.
 - **Not told apart:** an update that stopped after it replaced the program looks like a finished one. Finishing it later changes files under a recorded version, which is refused.
-- **Tested** with stand-in programs. No real app update has gone through it yet.
+- **Tested** with stand-in programs and with a Capture One 16.7.2 to 16.9.3 update on CachyOS ([cachyos.md](cachyos.md)).
 
 ## Prefix and launch
 
@@ -163,7 +163,7 @@ Profile launches also watch `install_dir`, resolved inside the prefix, before an
 
 `./run --display wayland` (or `core/prefix.py run --display wayland`) opts into the Wayland driver; this was measured on the window probe only, not yet on the application. The default remains X11.
 
-`./run --display wayland --renderer wined3d` selects Wine's own Direct3D. It reaches WPF only when the prefix lets WPF use the GPU; the Capture One profile draws WPF in software (`DisableHWAcceleration=1`). Application rendering through `./run` remains untested; the measured run used the lab harness.
+`./run --display wayland --renderer wined3d` selects Wine's own Direct3D. It reaches WPF only when the prefix lets WPF use the GPU; the Capture One profile draws WPF in software (`DisableHWAcceleration=1`). Application rendering through `./run` remains untested; the measured run used the standalone probe.
 
 **A card DXVK cannot use.** `./run` asks Vulkan first. When no graphics card has the extensions DXVK 3 requires, or NVIDIA's driver is older than 575, it says so and uses Wine's own Direct3D, as on a Debian 13 virtual machine. `--renderer dxvk` keeps DXVK. When the question cannot be answered, nothing changes.
 

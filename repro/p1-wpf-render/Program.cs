@@ -49,7 +49,7 @@ namespace Probes
                 Console.Error.WriteLine("usage: P1WpfRender [" + string.Join("|", Modes) + "]");
                 return 2;
             }
-            Probe.Begin("p1-wpf-render");
+            Probe.Begin("p1-" + mode);
             Probe.Result["mode"] = mode;
             var app = new Application();
             window = new Window
@@ -201,14 +201,14 @@ namespace Probes
         static Dictionary<string, object> Stats(List<double> ms, double seconds)
         {
             var sorted = ms.OrderBy(v => v).ToList();
-            double At(double q) => sorted.Count == 0 ? double.NaN : sorted[Math.Max(0, (int)Math.Ceiling(q * sorted.Count) - 1)];
+            object At(double q) => sorted.Count == 0 ? null : Math.Round(sorted[Math.Max(0, (int)Math.Ceiling(q * sorted.Count) - 1)], 2);
             return new Dictionary<string, object>
             {
                 ["count"] = sorted.Count,
                 ["warmupFrames"] = WarmupFrames,
-                ["medianMs"] = Math.Round(At(0.5), 2),
-                ["p95Ms"] = Math.Round(At(0.95), 2),
-                ["maxMs"] = Math.Round(sorted.Count == 0 ? double.NaN : sorted[^1], 2),
+                ["medianMs"] = At(0.5),
+                ["p95Ms"] = At(0.95),
+                ["maxMs"] = sorted.Count == 0 ? (object)null : Math.Round(sorted[^1], 2),
                 ["over33Ms"] = sorted.Count(v => v > 33.0),
                 ["measuredSeconds"] = Math.Round(seconds / 1000, 2),
             };

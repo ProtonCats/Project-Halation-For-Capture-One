@@ -45,6 +45,7 @@ namespace Probes
         static readonly object Gate = new object();
         static readonly ManualResetEventSlim Done = new ManualResetEventSlim();
         static IntPtr _dialog, _dialogHwnd, _callHook;
+        static nuint _acceptTimer, _safetyTimer;
         static bool _selectAll, _collected;
         static Dictionary<string, object> _case;
 
@@ -236,13 +237,25 @@ namespace Probes
             _dialog = dialog;
             _dialogHwnd = IntPtr.Zero;
             _callHook = IntPtr.Zero;
+            _acceptTimer = 0;
+            _safetyTimer = 0;
             _collected = false;
             IntPtr winEvent = SetWinEventHook(EventObjectCreate, EventObjectCreate, IntPtr.Zero, &OnWinEvent,
                                               (uint)Environment.ProcessId, 0, 0);
             Set("winEventHook", winEvent != IntPtr.Zero);
-            SetTimer(IntPtr.Zero, 0, 2000, &OnAcceptTimer);
+            _acceptTimer = SetTimer(IntPtr.Zero, 0, 2000, &OnAcceptTimer);
             int hr = ((delegate* unmanaged<IntPtr, IntPtr, int>)Slot(dialog, 3))(dialog, IntPtr.Zero);
             Set("show", Probe.Hex(hr));
+            if (_acceptTimer != 0)
+            {
+                KillTimer(IntPtr.Zero, _acceptTimer);
+                _acceptTimer = 0;
+            }
+            if (_safetyTimer != 0)
+            {
+                KillTimer(IntPtr.Zero, _safetyTimer);
+                _safetyTimer = 0;
+            }
             if (_callHook != IntPtr.Zero)
                 UnhookWindowsHookEx(_callHook);
             if (winEvent != IntPtr.Zero)
@@ -285,6 +298,8 @@ namespace Probes
         static void OnAcceptTimer(IntPtr hwnd, uint msg, nuint id, uint time)
         {
             KillTimer(IntPtr.Zero, id);
+            if (_acceptTimer == id)
+                _acceptTimer = 0;
             try
             {
                 if (_dialogHwnd == IntPtr.Zero)
@@ -300,7 +315,7 @@ namespace Probes
                 Set("okButton", ok != IntPtr.Zero);
                 if (ok != IntPtr.Zero)
                     PostMessageW(ok, BmClick, IntPtr.Zero, IntPtr.Zero);
-                SetTimer(IntPtr.Zero, 0, 5000, &OnSafetyTimer);
+                _safetyTimer = SetTimer(IntPtr.Zero, 0, 5000, &OnSafetyTimer);
             }
             catch (Exception ex)
             {
@@ -313,6 +328,8 @@ namespace Probes
         static void OnSafetyTimer(IntPtr hwnd, uint msg, nuint id, uint time)
         {
             KillTimer(IntPtr.Zero, id);
+            if (_safetyTimer == id)
+                _safetyTimer = 0;
             if (_collected || _dialog == IntPtr.Zero)
                 return;
             Set("safetyClose", Probe.Hex(((delegate* unmanaged<IntPtr, int, int>)Slot(_dialog, 23))(_dialog, Cancelled)));
@@ -436,9 +453,15 @@ namespace Probes
         {
             IntPtr p;
             int hr = ((delegate* unmanaged<IntPtr, Guid*, IntPtr*, int>)Slot(obj, 0))(obj, &iid, &p);
-            result = hr >= 0 ? p : IntPtr.Zero;
             if (hr >= 0 && p != IntPtr.Zero && iid != IidServiceProvider)
+            {
                 Release(p);
+                result = IntPtr.Zero;
+            }
+            else
+            {
+                result = hr >= 0 ? p : IntPtr.Zero;
+            }
             return hr;
         }
 

@@ -26,7 +26,7 @@ Remove user names, home paths, serial numbers and account details before posting
 ## Fix a Wine bug
 
 1. **Search first.** WineHQ Bugzilla, Wine merge requests and the GE-Proton issues often have a fix or a lead; a backport of an upstream commit beats new code.
-2. **Show the bug on its own.** Add a program under `repro/` (the existing ones are small .NET programs; the .NET 10 SDK builds them all, and with the .NET 8 SDK all but `p1b-wpf-resize`, `p5-dialog`, `p5b-dialog-com`; `p7-stlclr-load` targets .NET Framework 4.7.2 on purpose) that behaves one way on Windows and another under Wine.
+2. **Show the bug on its own.** Add a program under `repro/` (the existing ones are small .NET programs; the .NET 10 SDK builds all the .NET 8/10 probes, and with the .NET 8 SDK all but `p1b-wpf-resize`, `p5-dialog`, `p5b-dialog-com`; `p7-stlclr-load` targets .NET Framework 4.7.2 on purpose and needs Windows or .NET Framework 4.7.2 reference assemblies) that behaves one way on Windows and another under Wine.
 3. **Write the patch** in `patches/` as `NNNN-component-Summary.patch`, with an SPDX header (LGPL-2.1-or-later) and a message that says what Windows does, what Wine did, and which repro program shows it.
 4. **Add a test** under `tests/` and run `python3 -m unittest discover -s tests`.
 
