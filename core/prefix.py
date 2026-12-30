@@ -309,6 +309,8 @@ def run(a):
     env.update(extra)
     if getattr(a, "display", "x11") == "wayland":
         env["PROTON_ENABLE_WAYLAND"] = "1"
+    if getattr(a, "join", False):  # Proton's default waits until everything in the prefix has ended
+        env["PROTON_VERB"] = "runinprefix"
     if getattr(a, "opencl_vendors", None):
         # ocl-icd, Arch's loader, finds nothing in a folder named without the slash; the Khronos one takes either.
         env.setdefault("OCL_ICD_VENDORS", os.path.join(a.opencl_vendors, ""))
@@ -356,6 +358,7 @@ def main(argv):
     ap.add_argument("--wined3d", action="store_true")
     ap.add_argument("--opencl-vendors", help="run: OCL_ICD_VENDORS for the run, unless already set")
     ap.add_argument("--swap", action="store_true", help="run: let the program be swapped out (default: a scope without swap)")
+    ap.add_argument("--join", action="store_true", help="run: start beside what already runs in the prefix")
     cut = argv.index("--") if "--" in argv else len(argv)
     a = ap.parse_args(argv[:cut])
     a.program = argv[cut + 1:]

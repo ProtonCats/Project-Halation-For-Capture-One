@@ -114,11 +114,49 @@ Save this as `~/.local/share/applications/halation.desktop`, with the real path 
 [Desktop Entry]
 Type=Application
 Name=Capture One (Halation)
-Exec=/home/<your user name>/halation/run
+Exec=/home/<your user name>/halation/run %F
 Icon=camera-photo
 Categories=Graphics;Photography;
 StartupWMClass=steam_app_captureone
+MimeType=application/x-captureone-catalog;application/x-captureone-session;
 ```
+
+### Open catalogs and sessions from your file manager
+
+A catalog is the `.cocatalogdb` file in its folder, a session the `.cosessiondb` file. To have a double-click open them, tell your desktop what they are. Save this as `~/.local/share/mime/packages/halation.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-captureone-catalog">
+    <comment>Capture One catalog</comment>
+    <glob pattern="*.cocatalogdb"/>
+  </mime-type>
+  <mime-type type="application/x-captureone-session">
+    <comment>Capture One session</comment>
+    <glob pattern="*.cosessiondb"/>
+  </mime-type>
+</mime-info>
+```
+
+Then run:
+
+```sh
+update-mime-database ~/.local/share/mime
+xdg-mime default halation.desktop application/x-captureone-catalog application/x-captureone-session
+```
+
+From a terminal, `./run "<the file>"` does the same, also while Capture One is open.
+
+## Text and buttons too small?
+
+On a high-resolution screen, start with the size your desktop uses, for example 150 %. Close Capture One first:
+
+```sh
+./run --scale 150
+```
+
+Halation keeps the setting, so later starts need no option. `./run --scale 100` puts it back.
 
 ## Update
 
