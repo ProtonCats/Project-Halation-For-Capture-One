@@ -384,6 +384,10 @@ def follow(prefix, runner_dir, raw, lock, say):
     try:
         with lock:
             record = read_marker(prefix)
+            checked = {"wine_inf": px.inf_time(runner_dir), "wine_inf_noted": px.noted_inf(prefix), **record} \
+                if record["profile_sha256"] else record
+            if settled(checked, runner_dir, prefix) or not px.forward_ok(prefix, stamp):
+                return
             if record["profile_sha256"] not in ("", digest) or owed(profile, record):
                 raise ValueError("the profile changed as well")
             refuse_running(prefix)
@@ -410,11 +414,21 @@ def guarded(prefix, relative, action, allow_creation=False, record=None, fill=Fa
     before = record["install_tree"] if record else snapshot(path)
     if record and not unchanged(path, before):
         refuse(prefix, "its install folder changed after it was checked; run setup again")
+    failed = False
     try:
         return action()
+    except BaseException:
+        failed = True
+        raise
     finally:
-        path = install_path(prefix, relative)
-        if not fill and not (allow_creation and before is None) and not unchanged(path, before):
+        try:
+            path = install_path(prefix, relative)
+            changed = not fill and not (allow_creation and before is None) and not unchanged(path, before)
+        except BaseException:
+            if not failed:
+                raise
+            changed = False
+        if changed:
             note = ""
             if record:
                 try:
@@ -505,8 +519,10 @@ def windows(runner_dir, prefix, relative, action, record=None, fill=False):
             runner.run(command, env=hidden, log=log, timeout=timeout)
             return wait(hidden)
         if missing_ok:
+            # Pin C locale so Wine's reg.exe diagnostics match the English messages below on any desktop locale.
+            reg_env = {**env, "LC_ALL": "C", "LANG": "C"}
             try:
-                result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=timeout)
+                result = subprocess.run(command, env=reg_env, capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
                 die(f"Windows step timed out ({timeout}s): {' '.join(args)}")
             output = (result.stdout or "") + (result.stderr or "")
@@ -524,10 +540,21 @@ def windows(runner_dir, prefix, relative, action, record=None, fill=False):
             return 0
         return runner.run(command, env=env, log=log, check=check, timeout=timeout)
     def execute():
+        failed = None
         try:
             return action(step)
+        except BaseException as exc:
+            failed = exc
+            raise
         finally:
-            wait(env)
+            skip_wait = isinstance(failed, (KeyboardInterrupt, subprocess.TimeoutExpired)) \
+                or (isinstance(failed, SystemExit) and "timed out" in str(failed.code))
+            if not skip_wait:
+                try:
+                    wait(env)
+                except BaseException:
+                    if failed is None:
+                        raise
     return guarded(prefix, relative, execute, record=record, fill=fill)
 
 
@@ -749,6 +776,11 @@ def apply(args):
         die("installer did not create install_dir")
     if final == before:
         die("installer put nothing into install_dir")
+    program_rel = profile.get("program")
+    if program_rel:
+        target = install / program_rel
+        if not (target.is_file() and target.resolve().is_relative_to(install.resolve())):
+            die(f"installer did not create {program_rel} inside {relative}; remove the prefix folder {prefix} and run setup again")
     record = applied_record({"install_dir": relative, "install_tree": final, **written_over(runner_dir, prefix)}, profile, digest)
     write_marker(prefix, with_version(record, install, profile))
     print("profile applied; install folder recorded")
