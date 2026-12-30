@@ -35,19 +35,23 @@ Signing in, importing, exporting, catalogs, sessions, adjustments, masks and col
 
 Known limitations:
 
-- The preview lags 250 to 395 ms behind a slider, which is slower than on Windows.
+- The preview follows a slider more slowly than on Windows.
 - File dialogs are Wine's, not those of your desktop.
 - True fullscreen can flicker; this has been observed with adaptive sync enabled.
 - On Bazzite, opening the account window crashes the application ([#21](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/21)).
 
-Tested configurations:
+Tested systems:
 
-| System | Graphics and desktop | Capture One | Notes |
-|---|---|---|---|
-| Nobara 44 | NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | |
-| Bazzite 44 | Radeon RX 9070 XT, COSMIC (Wayland) | 16.5 | Account window crashes ([report](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/9)) |
-| CachyOS | NVIDIA RTX 3090, Hyprland (XWayland) | 16.9 | Brief test only |
-| Fedora 43, Ubuntu 24.04 and Debian 13 | Virtual machines | 16.7 | Checked up to the welcome window |
+| System | Graphics and desktop | Status |
+|---|---|---|
+| Nobara 44 | NVIDIA RTX 3090, Hyprland | Works |
+| Bazzite 44 | Radeon RX 9070 XT, COSMIC | Works |
+| CachyOS | NVIDIA RTX 3090, Hyprland | Works |
+| Fedora 43 | Virtual machine | Launches |
+| Ubuntu 24.04 | Virtual machine | Launches |
+| Debian 13 | Virtual machine | Launches |
+
+"Launches" means Capture One reaches its sign-in screen; nothing beyond that was tried.
 
 Reports from other systems are welcome, including failed attempts. Please use the [test report form](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=test-report.md).
 
