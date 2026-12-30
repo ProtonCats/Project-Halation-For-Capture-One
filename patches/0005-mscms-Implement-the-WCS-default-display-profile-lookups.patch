@@ -28,7 +28,7 @@ diff --git a/dlls/mscms/profile.c b/dlls/mscms/profile.c
 index 395fe50d..002bcb9d 100644
 --- a/dlls/mscms/profile.c
 +++ b/dlls/mscms/profile.c
-@@ -1440,11 +1440,76 @@ BOOL WINAPI CloseColorProfile( HPROFILE handle )
+@@ -1440,11 +1440,79 @@ BOOL WINAPI CloseColorProfile( HPROFILE handle )
  /******************************************************************************
   * WcsGetUsePerUserProfiles               [MSCMS.@]
   */
@@ -52,34 +52,37 @@ index 395fe50d..002bcb9d 100644
 +    swprintf( path, count, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\ICM\\ProfileAssociations\\Display\\%s", subkey );
 +}
 +
-+/* The default profile name for a display in a scope: the last entry of its ICMProfile list. The user scope
-+ * falls back to the system list when it has none. Returns the name's length, 0 when there is none. */
-+static DWORD wcs_default_profile( WCS_PROFILE_MANAGEMENT_SCOPE scope, const WCHAR *device, WCHAR *name, DWORD count )
++static DWORD wcs_read_last_profile( HKEY root, const WCHAR *path, WCHAR *name, DWORD count )
 +{
-+    WCHAR subkey[MAX_PATH], path[MAX_PATH * 2], *list = NULL, *entry, *last = NULL;
++    WCHAR *list, *entry, *last = NULL;
 +    DWORD size = 0, len;
-+    HKEY root = HKEY_LOCAL_MACHINE;
 +
-+    if (!wcs_display_subkey( device, subkey, ARRAY_SIZE(subkey) )) return 0;
-+    if (scope == WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER)
-+    {
-+        wcs_user_path( subkey, path, ARRAY_SIZE(path) );
-+        root = HKEY_CURRENT_USER;
-+        if (RegGetValueW( root, path, L"ICMProfile", RRF_RT_REG_MULTI_SZ, NULL, NULL, &size )) root = HKEY_LOCAL_MACHINE;
-+    }
-+    if (root == HKEY_LOCAL_MACHINE)
-+    {
-+        swprintf( path, ARRAY_SIZE(path), L"System\\CurrentControlSet\\Control\\Class\\%s", subkey );
-+        size = 0;
-+        if (RegGetValueW( root, path, L"ICMProfile", RRF_RT_REG_MULTI_SZ, NULL, NULL, &size )) return 0;
-+    }
-+    if (!(list = malloc( size ))) return 0;
++    if (RegGetValueW( root, path, L"ICMProfile", RRF_RT_REG_MULTI_SZ, NULL, NULL, &size ) || size < sizeof(WCHAR))
++        return 0;
++    if (!(list = calloc( 1, size + 2 * sizeof(WCHAR) ))) return 0;
 +    if (!RegGetValueW( root, path, L"ICMProfile", RRF_RT_REG_MULTI_SZ, NULL, list, &size ))
 +        for (entry = list; *entry; entry += wcslen( entry ) + 1) last = entry;
 +    len = last ? wcslen( last ) : 0;
 +    if (name && len && len < count) wcscpy( name, last );
 +    free( list );
 +    return len;
++}
++
++/* The default profile name for a display in a scope: the last entry of its ICMProfile list. The user scope
++ * falls back to the system list when it has none. Returns the name's length, 0 when there is none. */
++static DWORD wcs_default_profile( WCS_PROFILE_MANAGEMENT_SCOPE scope, const WCHAR *device, WCHAR *name, DWORD count )
++{
++    WCHAR subkey[MAX_PATH], path[MAX_PATH * 2];
++    DWORD len;
++
++    if (!wcs_display_subkey( device, subkey, ARRAY_SIZE(subkey) )) return 0;
++    if (scope == WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER)
++    {
++        wcs_user_path( subkey, path, ARRAY_SIZE(path) );
++        if ((len = wcs_read_last_profile( HKEY_CURRENT_USER, path, name, count ))) return len;
++    }
++    swprintf( path, ARRAY_SIZE(path), L"System\\CurrentControlSet\\Control\\Class\\%s", subkey );
++    return wcs_read_last_profile( HKEY_LOCAL_MACHINE, path, name, count );
 +}
 +
  BOOL WINAPI WcsGetUsePerUserProfiles( const WCHAR* name, DWORD class, BOOL* use_per_user_profile )

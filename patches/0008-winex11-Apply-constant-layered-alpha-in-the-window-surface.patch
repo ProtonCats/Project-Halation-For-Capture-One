@@ -162,7 +162,7 @@ diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
      Window                window;
      GC                    gc;
      struct x11drv_image  *image;
-@@ -1843,6 +1844,26 @@
+@@ -1843,6 +1844,42 @@
                  ptr[x] |= alpha_bits;
      }
  
@@ -173,17 +173,33 @@ diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
 +
 +        /* The XImage is a separate upload buffer. Never premultiply the GDI
 +         * backing store, which must retain its original RGB across flushes. */
-+        for (y = dirty->top; y < dirty->bottom; y++)
-+            for (x = dirty->left; x < dirty->right; x++)
++        if (!surface->byteswap && ximage->bits_per_pixel == 32 && ximage->byte_order == LSBFirst)
++        {
++            for (y = dirty->top; y < dirty->bottom; y++)
 +            {
-+                unsigned long pixel = XGetPixel( ximage, x, y );
-+                unsigned int r = ((pixel >> 16) & 0xff) * alpha;
-+                unsigned int g = ((pixel >> 8) & 0xff) * alpha;
-+                unsigned int b = (pixel & 0xff) * alpha;
-+
-+                XPutPixel( ximage, x, y, (alpha << 24) | (((r + 127) / 255) << 16) |
-+                           (((g + 127) / 255) << 8) | ((b + 127) / 255) );
++                UINT *row = (UINT *)(ximage->data + y * ximage->bytes_per_line);
++                for (x = dirty->left; x < dirty->right; x++)
++                {
++                    UINT pixel = row[x];
++                    UINT r = (((pixel >> 16) & 0xff) * alpha + 128) * 257 >> 16;
++                    UINT g = (((pixel >> 8) & 0xff) * alpha + 128) * 257 >> 16;
++                    UINT b = ((pixel & 0xff) * alpha + 128) * 257 >> 16;
++                    row[x] = (alpha << 24) | (r << 16) | (g << 8) | b;
++                }
 +            }
++        }
++        else
++        {
++            for (y = dirty->top; y < dirty->bottom; y++)
++                for (x = dirty->left; x < dirty->right; x++)
++                {
++                    unsigned long pixel = XGetPixel( ximage, x, y );
++                    unsigned int r = (((pixel >> 16) & 0xff) * alpha + 128) * 257 >> 16;
++                    unsigned int g = (((pixel >> 8) & 0xff) * alpha + 128) * 257 >> 16;
++                    unsigned int b = ((pixel & 0xff) * alpha + 128) * 257 >> 16;
++                    XPutPixel( ximage, x, y, (alpha << 24) | (r << 16) | (g << 8) | b );
++                }
++        }
 +    }
 +
      if (shape_changed)
