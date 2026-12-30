@@ -50,6 +50,7 @@ Tested systems:
 | Fedora 43 | Virtual machine | Launches |
 | Ubuntu 24.04 | Virtual machine | Launches |
 | Debian 13 | Virtual machine | Launches |
+| Arch | Virtual machine | Launches |
 
 "Launches" means Capture One reaches its welcome screen. Signing in was not tried.
 

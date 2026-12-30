@@ -38,9 +38,10 @@ The first line switches on 32-bit packages, which `umu-launcher` depends on.
 
 Then install `umu-launcher` from the `.deb` packages on its [releases page](https://github.com/Open-Wine-Components/umu-launcher/releases).
 
-**Arch and CachyOS:**
+**Arch and CachyOS:** `umu-launcher` is in the `multilib` repository. CachyOS has it on; on plain Arch the first line switches it on.
 
 ```sh
+sudo sed -i '/^#\[multilib\]/,/^#Include/s/^#//' /etc/pacman.conf && sudo pacman -Syu
 sudo pacman -S --needed git curl autoconf perl bison flex make gcc clang lld llvm binutils patch pkgconf python \
   umu-launcher libx11 libxi libxext libxrandr libxrender libxfixes libxcursor libxcomposite libxinerama \
   vulkan-icd-loader vulkan-headers wayland libxkbcommon ocl-icd opencl-headers freetype2 fontconfig dbus libglvnd
