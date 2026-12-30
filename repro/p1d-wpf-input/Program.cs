@@ -116,7 +116,8 @@ namespace Probes
                     {
                         if (started) return;
                         started = true;
-                        Probe.Result["renderTierAtStart"] = RenderCapability.Tier >> 16;
+                        lock (Gate)
+                            Probe.Result["renderTierAtStart"] = RenderCapability.Tier >> 16;
                         if (autotypeMs > 0 && mode == "input")
                         {
                             // Append one character on a timer: text changes with no input at all.
@@ -127,7 +128,7 @@ namespace Probes
                         if (stallMs > 0)
                         {
                             // Block the UI thread so input events queue unread, then pump for 300 ms.
-                            var stall = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(stallMs + 300) };
+                            var stall = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
                             stall.Tick += (s2, e2) => { Thread.Sleep(stallMs); stalls++; };
                             stall.Start();
                         }

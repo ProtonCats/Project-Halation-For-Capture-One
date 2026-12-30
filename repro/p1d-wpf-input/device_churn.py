@@ -15,21 +15,28 @@ import os
 import subprocess
 import time
 
-x11 = ctypes.CDLL("libX11.so.6")
-xi = ctypes.CDLL("libXi.so.6")
-xtst = ctypes.CDLL("libXtst.so.6")
-x11.XOpenDisplay.restype = ctypes.c_void_p
-x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-x11.XFlush.argtypes = [ctypes.c_void_p]
-x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-xi.XOpenDevice.restype = ctypes.c_void_p
-xi.XOpenDevice.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-xi.XCloseDevice.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-xtst.XTestFakeDeviceButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int,
-                                            ctypes.c_void_p, ctypes.c_int, ctypes.c_ulong]
 # This side's own X errors (a device already gone) are counted, never fatal.
 ERRORS = []
-HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda d, e: ERRORS.append(1) or 0)
+HANDLER_TYPE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+HANDLER = HANDLER_TYPE(lambda d, e: ERRORS.append(1) or 0)
+
+
+def _load_xlibs():
+    x11 = ctypes.CDLL("libX11.so.6")
+    xi = ctypes.CDLL("libXi.so.6")
+    xtst = ctypes.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XSetErrorHandler.restype = ctypes.c_void_p
+    x11.XSetErrorHandler.argtypes = [HANDLER_TYPE]
+    x11.XFlush.argtypes = [ctypes.c_void_p]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xi.XOpenDevice.restype = ctypes.c_void_p
+    xi.XOpenDevice.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    xi.XCloseDevice.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    xtst.XTestFakeDeviceButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int,
+                                                ctypes.c_void_p, ctypes.c_int, ctypes.c_ulong]
+    return x11, xi, xtst
 
 
 def xinput(display, *args):
@@ -39,6 +46,8 @@ def xinput(display, *args):
 
 def churn(display, cycles, gap, alive=lambda: True):
     """Run the cycles; returns how many completed. alive() is checked before each cycle."""
+    ERRORS.clear()
+    x11, xi, xtst = _load_xlibs()
     x11.XSetErrorHandler(HANDLER)
     dpy = x11.XOpenDisplay(display.encode())
     if not dpy:
@@ -64,7 +73,7 @@ def churn(display, cycles, gap, alive=lambda: True):
                 x11.XFlush(dpy)
             finally:  # also when the lookup failed: a master that stays makes the list longer with every cycle
                 xinput(display, "remove-master", f"{name} pointer")
-            done = i + 1
+            done += 1
             time.sleep(gap)
     finally:
         x11.XCloseDisplay(dpy)

@@ -170,12 +170,12 @@ Setup checks every finished step. When an update of Halation changes a patch or 
 
 **When Halation's profile changes**, close Capture One first. Setup applies the difference to the prefix you have: the installer does not run again and the app's files are not touched. The same happens after a new GE-Proton release, whose first start sets some of the settings anew.
 
-**When Capture One updates itself**, let the update finish and close the app, then run `./setup`. It recognises an update by the program's higher version and records the new files. This has been tested with stand-in programs, not yet with a real Capture One update.
+**When Capture One updates itself**, let the update finish and close the app, then run `./setup`. It recognises an update by the program's higher version and records the new files. This has been tested with stand-in programs and with a Capture One 16.7.2 to 16.9.3 update ([CachyOS notes](cachyos.md)).
 
 **Keep `pfx`.** It holds your installed Capture One, its settings and its activation. Setup never names a finished prefix for removal. When it cannot accept one, it leaves it as it is and says why.
 
 ## Remove
 
-Everything Halation made is in `~/.local/share/halation-layer`, plus the `halation` folder you cloned; delete both to remove it. Catalogs and sessions you saved inside the prefix (under `pfx/drive_c/users/steamuser`) go with it, so copy them out first.
+Everything Halation made is in `~/.local/share/halation-layer`, plus the `halation` folder you cloned; delete both to remove it. If you added the desktop entry and file associations in step 6, also remove `~/.local/share/applications/halation.desktop` and `~/.local/share/mime/packages/halation.xml` and run `update-mime-database ~/.local/share/mime`. Catalogs and sessions you saved inside the prefix (under `pfx/drive_c/users/steamuser`) go with it, so copy them out first.
 
 Something didn't work? See [Troubleshooting](troubleshooting.md).

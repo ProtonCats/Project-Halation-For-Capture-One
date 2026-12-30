@@ -18,7 +18,9 @@ namespace Probes
 
         public static void Begin(string name)
         {
-            File.Delete(ResultPath(name));  // a run that dies must not leave an earlier run's result
+            string path = ResultPath(name);
+            if (File.Exists(path))
+                File.Delete(path);  // a run that dies must not leave an earlier run's result
             Result["nonce"] = Environment.GetEnvironmentVariable("HALATION_NONCE") ?? "none";
             Result["probe"] = name;
             Result["os"] = Environment.OSVersion.VersionString;
@@ -38,6 +40,9 @@ namespace Probes
         public static string Write(string name)
         {
             string path = ResultPath(name);
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(Result, new JsonSerializerOptions { WriteIndented = true }) + "\n");
             File.Move(tmp, path, true);

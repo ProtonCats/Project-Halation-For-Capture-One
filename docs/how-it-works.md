@@ -29,8 +29,8 @@ Each one comes with a small program that shows the bug without Capture One.
 | `0001` mscms | `GetStandardColorSpaceProfileW` reports the size a caller must allocate | `repro/p4-colour` |
 | `0002` comdlg32 | The file dialog returns its folder view through `QueryService` | `repro/p5b-dialog-com` |
 | `0003` shell32 | `IFolderView2::GetSelection`, so a picked folder comes back to the app | `repro/p5b-dialog-com` |
-| `0004` shell32 | `SHCreateItemWithParent` | `repro/p5b-dialog-com` |
-| `0005` mscms | The WCS default display profile lookups, so programs see the monitor's colour profile | `repro/p4-colour` |
+| `0004` shell32 | `SHCreateItemWithParent` | `repro/p5b-dialog-com` (`--item`) |
+| `0005` mscms | The WCS default display profile lookups, so programs see the monitor's colour profile | `repro/p4-colour` (`--wcs`) |
 | `0006` winex11 | No crash when an input device disappears while Wine reads its button map | `repro/p1d-wpf-input` (device churn) |
 | `0007` winex11 | An OpenGL child of a layered window no longer ends the program, and is drawn with the window's alpha | `repro/p10-layered-child` |
 | `0008` winex11 | Constant layered alpha applied in the window surface, so helper windows are see-through on X11 | `repro/p8-layered-alpha` |
