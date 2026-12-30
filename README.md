@@ -51,7 +51,7 @@ Tested systems:
 | Ubuntu 24.04 | Virtual machine | Launches |
 | Debian 13 | Virtual machine | Launches |
 
-"Launches" means Capture One reaches its sign-in screen; nothing beyond that was tried.
+"Launches" means Capture One reaches its welcome screen. Signing in was not tried.
 
 Reports from other systems are welcome, including failed attempts. Please use the [test report form](https://github.com/ProtonCats/Project-Halation-For-Capture-One/issues/new?template=test-report.md).
 
