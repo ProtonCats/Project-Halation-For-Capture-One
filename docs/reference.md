@@ -5,7 +5,7 @@ How each piece of Halation works, for contributors and anyone curious. The front
 ## Setup and run
 
 - **Data folder.** `$XDG_DATA_HOME/halation-layer`, or `~/.local/share/halation-layer` when that variable is unset; `--data <dir>` selects another location for both commands.
-- **Before starting**, setup checks the required build dependencies. It reports each step's time and skips steps it has already verified.
+- **Before starting**, setup checks the required tools (`umu-run` for a pinned prebuilt overlay, or the full build toolchain and `pkg-config` development packages when building from source or with `--build-from-source`). It reports each step's time and skips steps it has already verified.
 - **A changed step** is refused, naming the folder to remove before retrying. A finished prefix never is: setup says why it left it as it is, because it holds the app, its settings and its activation.
 - **A new runner** replaces the old one in a single setup, see [Renewing the runner](#renewing-the-runner).
 - **Launch** checks the installed files before and after; arguments after `./run --` are passed to the program.
@@ -58,6 +58,8 @@ core/runner.py assemble --pins core/runner/ge-proton11-12.json --work /tmp/runne
 
 `fetch` downloads the pinned release and its published SHA-512 checksum, verifies it, and installs it under `--dest` in a folder named for the downloaded file, such as `GE-Proton11-12-x86_64`. It refuses an existing folder or an unsafe archive and removes partial downloads on failure.
 
+**Prebuilt sniper overlays.** When `core/runner/ge-proton11-12.json` pins an `"overlay"` entry (`url` and `sha256`), `./setup` downloads and verifies the overlay tarball (`core/runner.py fetch-overlay`) and applies its 11 patched files and `proton` override (`core/runner.py apply-overlay`) instead of compiling locally. Pass `./setup --build-from-source` to compile locally even when an overlay is pinned, or whenever local patches differ from the pinned overlay. `.github/workflows/overlay.yml` builds overlays inside Valve's `steamrt/sniper/sdk` container with `core/runner.py package-overlay --source-meta`, attaches GitHub Artifact Attestations, and publishes LGPL-2.1 source metadata alongside each release.
+
 Unix patches (the window drivers, `0006` to `0011` and `0014`; `wined3d`, `0012`, which GE changes beyond what PE mode replays; `win32u`, `0013`) use a separate work directory and GE's full pinned Wine preparation. `./setup` builds and assembles the PE mode first, then overlays the Unix mode when required:
 
 ```sh
@@ -65,7 +67,7 @@ core/runner.py build --mode unix --pins core/runner/ge-proton11-12.json --work /
 core/runner.py assemble --mode unix --pins core/runner/ge-proton11-12.json --work /tmp/runner-work-unix --base runners/patched-pe --out runners/patched
 ```
 
-**Tools and packages.** Unix mode requires bash, patch, pkg-config and GNU objdump in addition to the PE tools. Install development packages for X11, Xi, Xext, Xrandr, Xrender, Xfixes, Xcursor, Xcomposite, Xinerama, Vulkan, Wayland client, xkbcommon, xkbregistry, OpenCL (the ICD loader, `pkg-config OpenCL`), FreeType, fontconfig, D-Bus and EGL, plus libc development files and the 32-bit runtime libraries needed for prefix setup. `./setup` checks the required tools and `pkg-config` development packages before any work; libc headers and 32-bit runtime libraries are not checked by `pkg-config`.
+**Tools and packages.** Unix mode requires bash, patch, pkg-config and GNU objdump in addition to the PE tools. Install development packages for X11, Xi, Xext, Xrandr, Xrender, Xfixes, Xcursor, Xcomposite, Xinerama, Vulkan, Wayland client, xkbcommon, xkbregistry, OpenCL (the ICD loader, `pkg-config OpenCL`), FreeType, fontconfig, D-Bus and EGL, plus libc development files. `./setup` checks the required tools and `pkg-config` development packages before any work when building from source; libc headers are not checked by `pkg-config`. Prefix setup steps run through `umu-run` inside Steam Linux Runtime 3.0 (sniper), so host 32-bit Wine libraries are not required.
 
 **Build environment.** Verified with autoconf 2.72 and LLVM 22. Build in a Proton-compatible runtime/sysroot; arbitrary host builds can require newer system libraries.
 
