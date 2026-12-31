@@ -1082,5 +1082,177 @@ class UnixPreparation(Sandbox):
         self.assertFalse((self.root / ".prepared").exists())
 
 
+class Overlay(Sandbox):
+    def setUp(self):
+        super().setUp()
+        self.pe_patch = self.root / "0001.patch"
+        self.unix_patch = self.root / "0006.patch"
+        self.pe_patch.write_bytes(b"PE patch")
+        self.unix_patch.write_bytes(b"Unix patch")
+        self.patches = [(self.pe_patch, ["mscms"]), (self.unix_patch, ["winex11.drv"])]
+        self.enterContext(patch.object(runner, "our_patches", return_value=self.patches))
+        self.base = self.root / "base"
+        self.patched = self.root / "patched"
+        self.out = self.root / "applied"
+        self.script = "def run(self):\n    if True:\n        " + runner.OPENCL_OVERRIDE + "\n"
+        self.pins = json.loads((REPO / "core/runner/ge-proton11-12.json").read_bytes())
+        self.pins["ge_tag"] = "Release-1"
+        self.pins["ge_asset"] = "Release-1-x86_64"
+        self.pins["base_patches"] = {"mscms": []}
+        self.base.mkdir()
+        (self.base / "version").write_text("200 Release-1\n")
+        (self.base / "proton").write_text(self.script)
+        self.base_dll = self.make_pe(b"base-mscms")
+        self.built_dll = self.make_pe(b"built-mscms")
+        pe_rel = Path("files/lib/wine/x86_64-windows/mscms.dll")
+        self.write(self.base / pe_rel, self.base_dll)
+        self.pins["unix"]["base_sha256"] = {"proton": runner.sha256(self.base / "proton")}
+        for name, relative in runner.UNIX_FILES.items():
+            self.write(self.base / relative, ("original " + name).encode())
+            self.pins["unix"]["base_sha256"][relative] = runner.sha256(self.base / relative)
+        self.pins_path = self.root / "pins.json"
+        self.pins_path.write_text(json.dumps(self.pins))
+        shutil.copytree(self.base, self.patched)
+        self.write(self.patched / pe_rel, self.built_dll)
+        for name, relative in runner.UNIX_FILES.items():
+            self.write(self.patched / relative, ("built " + name).encode())
+        patched_proton = runner.allow_opencl(self.script).encode()
+        self.write(self.patched / "proton", patched_proton)
+        unix_id = runner.patch_identity(self.pins_path.read_bytes(), [self.patches[1]], "unix")
+        manifest = {
+            "base": "Release-1",
+            "patches": ["0001.patch", "0006.patch"],
+            "dlls": {"mscms.dll": {"sha256": runner.sha256(self.patched / pe_rel), "replaces": runner.sha256(self.base / pe_rel)}},
+            "unix": {
+                "identity": unix_id,
+                "driver_version": self.pins["unix"]["driver_version"],
+                "artifacts": {name: runner.sha256(self.patched / rel) for name, rel in runner.UNIX_FILES.items()},
+                "files": {rel: {"sha256": runner.sha256(self.patched / rel), "replaces": runner.sha256(self.base / rel)}
+                          for rel in runner.UNIX_FILES.values()},
+                "proton": {"sha256": runner.sha256(self.patched / "proton"), "replaces": runner.sha256(self.base / "proton")},
+            },
+        }
+        (self.patched / "halation-runner.json").write_text(json.dumps(manifest))
+
+    def write(self, path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def make_pe(self, tag):
+        dll = bytearray(512)
+        struct.pack_into("<I", dll, 0x3c, 64)
+        struct.pack_into("<H", dll, 70, 1)
+        struct.pack_into("<H", dll, 84, 128)
+        struct.pack_into("<II", dll, 208, 4096, 20)
+        struct.pack_into("<8sIIII", dll, 216, b"section", 100, 4096, 100, 300)
+        dll[420:420 + len(tag)] = tag
+        return bytes(dll)
+
+    def package(self, name="overlay.tar.gz", meta_dir=None):
+        archive = self.root / name
+        args = ["package-overlay", "--pins", str(self.pins_path), "--base", str(self.base),
+                "--patched", str(self.patched), "--out", str(archive)]
+        if meta_dir:
+            args += ["--source-meta", str(meta_dir)]
+        self.assertEqual(runner.main(args), 0)
+        return archive
+
+    def test_package_and_apply_overlay_round_trip_is_deterministic_with_source_metadata(self):
+        meta_dir = self.root / "meta"
+        first = self.package("first.tar.gz", meta_dir=meta_dir)
+        second = self.package("second.tar.gz")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        digest = runner.sha256(first)
+        self.assertEqual(first.with_name(first.name + ".sha256").read_text(), f"{digest}  {first.name}\n")
+        source_meta = json.loads((meta_dir / "source-metadata.json").read_text())
+        self.assertEqual(source_meta["license"], "LGPL-2.1-or-later")
+        self.assertEqual(source_meta["overlay_sha256"], digest)
+        self.assertEqual([p["name"] for p in source_meta["patches"]], ["0001.patch", "0006.patch"])
+        with tarfile.open(meta_dir / "patches.tar.gz", "r:gz") as tar:
+            names = set(tar.getnames())
+            self.assertIn("patches/0001.patch", names)
+            self.assertIn("patches/0006.patch", names)
+            self.assertIn("core/runner/pins.json", names)
+
+        self.pins["overlay"] = {"url": "https://example.invalid/overlay.tar.gz", "sha256": digest}
+        self.pins_path.write_text(json.dumps(self.pins))
+        self.assertEqual(runner.main(["apply-overlay", "--pins", str(self.pins_path), "--overlay", str(first),
+                                      "--base", str(self.base), "--out", str(self.out)]), 0)
+        self.assertEqual((self.out / "files/lib/wine/x86_64-windows/mscms.dll").read_bytes(), self.built_dll)
+        for name, rel in runner.UNIX_FILES.items():
+            self.assertEqual((self.out / rel).read_bytes(), ("built " + name).encode())
+            self.assertEqual((self.out / rel).stat().st_mode & 0o777, 0o755)
+        self.assertEqual((self.out / "proton").read_text(), runner.allow_opencl(self.script))
+        manifest = json.loads((self.out / "halation-runner.json").read_text())
+        self.assertEqual(manifest["source"], "overlay")
+        self.assertEqual(manifest["overlay_sha256"], digest)
+        self.assertEqual(manifest["patches"], ["0001.patch", "0006.patch"])
+
+    def test_fetch_overlay_verifies_checksum_reuses_cache_and_blocks_http_redirect(self):
+        payload = self.package("release.tar.gz").read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        self.pins["overlay"] = {"url": "https://example.invalid/overlay.tar.gz", "sha256": digest}
+        self.pins_path.write_text(json.dumps(self.pins))
+        dest = self.root / "overlays"
+        opener = SimpleNamespace(open=Mock(side_effect=lambda url, timeout=60: io.BytesIO(payload)))
+        with patch.object(runner.urllib.request, "build_opener", return_value=opener):
+            self.assertEqual(runner.main(["fetch-overlay", "--pins", str(self.pins_path), "--dest", str(dest)]), 0)
+            self.assertEqual(opener.open.call_count, 1)
+            # Second call reuses verified cache without downloading
+            self.assertEqual(runner.main(["fetch-overlay", "--pins", str(self.pins_path), "--dest", str(dest)]), 0)
+            self.assertEqual(opener.open.call_count, 1)
+        cached = dest / f"{digest}-overlay.tar.gz"
+        cached.write_bytes(b"corrupt")
+        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+            runner.main(["fetch-overlay", "--pins", str(self.pins_path), "--dest", str(dest)])
+        self.assertFalse(cached.exists())
+        handler, req = runner.SafeRedirect(), runner.urllib.request.Request("https://example.invalid/overlay.tar.gz")
+        with self.assertRaisesRegex(SystemExit, "without HTTPS"):
+            handler.redirect_request(req, None, 302, "redirect", {}, "http://example.invalid/overlay.tar.gz")
+
+    def test_apply_overlay_refuses_tampering_unsafe_tar_extra_files_and_stale_patches(self):
+        archive = self.package("good.tar.gz")
+        digest = runner.sha256(archive)
+        self.pins["overlay"] = {"url": "https://example.invalid/overlay.tar.gz", "sha256": digest}
+        self.pins_path.write_text(json.dumps(self.pins))
+
+        with self.subTest("checksum mismatch"):
+            bad = self.root / "bad.tar.gz"
+            bad.write_bytes(archive.read_bytes() + b"x")
+            with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+                runner.main(["apply-overlay", "--pins", str(self.pins_path), "--overlay", str(bad),
+                             "--base", str(self.base), "--out", str(self.out)])
+            self.assertFalse(self.out.exists())
+
+        with self.subTest("symlink member refused"):
+            sym = self.root / "sym.tar.gz"
+            with tarfile.open(sym, "w:gz") as tar:
+                info = tarfile.TarInfo(f"{runner.OVERLAY_ROOT}/evil")
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                tar.addfile(info)
+            del self.pins["overlay"]
+            self.pins_path.write_text(json.dumps(self.pins))
+            with self.assertRaisesRegex(SystemExit, "unsafe overlay member type"):
+                runner.main(["apply-overlay", "--pins", str(self.pins_path), "--overlay", str(sym),
+                             "--base", str(self.base), "--out", str(self.out)])
+            self.assertFalse(self.out.exists())
+
+        with self.subTest("edited local patch refuses stale overlay"):
+            self.pe_patch.write_bytes(b"edited PE patch")
+            with self.assertRaisesRegex(SystemExit, "--build-from-source"):
+                runner.main(["apply-overlay", "--pins", str(self.pins_path), "--overlay", str(archive),
+                             "--base", str(self.base), "--out", str(self.out)])
+            self.assertFalse(self.out.exists())
+            self.pe_patch.write_bytes(b"PE patch")
+
+        with self.subTest("symlink out refused"):
+            link = self.root / "out-link"
+            link.symlink_to(self.root / "target")
+            with self.assertRaisesRegex(SystemExit, "is a link"):
+                runner.main(["apply-overlay", "--pins", str(self.pins_path), "--overlay", str(archive),
+                             "--base", str(self.base), "--out", str(link)])
+
+
 if __name__ == "__main__":
     unittest.main()

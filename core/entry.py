@@ -66,8 +66,11 @@ def completed(folder, check):
 class RunnerSet:
     """The folders of one built runner under root: how each is made, how it is checked, and what it was made from."""
 
-    def __init__(self, root, base, pins):
+    def __init__(self, root, base, pins, overlay=None, overlay_archive=None):
         self.root, self.base, self.pins = root, base, pins
+        self.overlay = overlay
+        self.overlay_archive = overlay_archive or (
+            root / "overlays" / f"{overlay['sha256']}-overlay.tar.gz" if overlay else None)
         self.patches = runner.our_patches()
         self.pe_patches = runner.mode_patches(self.patches, "pe")
         self.unix_patches = runner.mode_patches(self.patches, "unix")
@@ -81,19 +84,40 @@ class RunnerSet:
 
     def inputs(self):
         contents = PINS.read_bytes()
-        return {"base": self.pins["ge_tag"], "pe": runner.patch_identity(contents, self.pe_patches),
+        made = {"base": self.pins["ge_tag"], "pe": runner.patch_identity(contents, self.pe_patches),
                 "unix": runner.patch_identity(contents, self.unix_patches, "unix") if self.unix_patches else None}
+        if self.overlay:
+            made["overlay"] = self.overlay["sha256"]
+        return made
 
     def recorded(self):
         """What the finished runner says it was made from; None when there is none, or part of the record is gone."""
-        manifest, marker = self.assembled / "halation-runner.json", self.work / ".patched"
-        if not manifest.is_file() or not marker.is_file():
+        manifest = self.assembled / "halation-runner.json"
+        if not manifest.is_file():
+            return None
+        try:
+            record = json.loads(manifest.read_bytes())
+        except (OSError, ValueError):
+            partial(self.assembled)
+        if record.get("source") == "overlay":
+            try:
+                made = {"base": record["base"], "pe": record["pe_identity"],
+                        "unix": record["unix"]["identity"] if "unix" in record else None,
+                        "overlay": record["overlay_sha256"]}
+                if not isinstance(made["base"], str) or not re.fullmatch("[0-9a-f]{64}", made["pe"]) \
+                        or not re.fullmatch("[0-9a-f]{64}", made["overlay"]) \
+                        or not (made["unix"] is None or re.fullmatch("[0-9a-f]{64}", made["unix"])):
+                    raise ValueError("unexpected content")
+            except (ValueError, KeyError, TypeError):
+                partial(self.assembled)
+            return made
+        marker = self.work / ".patched"
+        if not marker.is_file():
             return None
         pe = marker.read_text().strip()
         if not re.fullmatch("[0-9a-f]{64}", pe):
             partial(self.work)
         try:
-            record = json.loads(manifest.read_bytes())
             made = {"base": record["base"], "pe": pe, "unix": record["unix"]["identity"] if "unix" in record else None}
             if not isinstance(made["base"], str) or not (made["unix"] is None or re.fullmatch("[0-9a-f]{64}", made["unix"])):
                 raise ValueError("unexpected content")
@@ -156,7 +180,42 @@ class RunnerSet:
             runner.sha256(self.assembled / relative) == item["sha256"] for relative, item in files.items()) \
             and runner.sha256(self.assembled / "proton") == proton["sha256"]
 
+    def overlay_assembled(self):
+        manifest = json.loads((self.assembled / "halation-runner.json").read_bytes())
+        expected = self.inputs()
+        if manifest.get("source") != "overlay" or manifest.get("overlay_sha256") != expected["overlay"] \
+                or manifest.get("pe_identity") != expected["pe"] or manifest.get("base") != self.pins["ge_tag"] \
+                or manifest.get("patches") != sorted(p.name for p, _ in self.patches) \
+                or set(manifest.get("dlls", {})) != self.dlls \
+                or prefix.runner_version(self.assembled) != prefix.runner_version(self.base):
+            return False
+        if not all(item == {"sha256": runner.sha256(self.assembled / LIB / dll),
+                            "replaces": runner.sha256(self.base / LIB / dll)}
+                   for dll, item in manifest["dlls"].items()):
+            return False
+        if not self.unix_patches:
+            return "unix" not in manifest
+        unix = manifest.get("unix")
+        if not isinstance(unix, dict) or unix.get("identity") != expected["unix"] \
+                or unix.get("driver_version") != self.pins["unix"]["driver_version"]:
+            return False
+        files = {relative: {"sha256": runner.sha256(self.assembled / relative),
+                            "replaces": runner.sha256(self.base / relative)}
+                 for relative in runner.UNIX_FILES.values()}
+        artifacts = {name: files[relative]["sha256"] for name, relative in runner.UNIX_FILES.items()}
+        script = runner.allow_opencl((self.base / "proton").read_text()).encode()
+        proton = {"sha256": hashlib.sha256(script).hexdigest(), "replaces": runner.sha256(self.base / "proton")}
+        return unix == {"identity": expected["unix"], "driver_version": self.pins["unix"]["driver_version"],
+                        "artifacts": artifacts, "files": files, "proton": proton} \
+            and runner.sha256(self.assembled / "proton") == proton["sha256"]
+
     def steps(self):
+        if self.overlay:
+            return [
+                ("overlay", self.assembled, self.overlay_assembled, runner.main,
+                 ["apply-overlay", "--pins", str(PINS), "--overlay", str(self.overlay_archive),
+                  "--base", str(self.base), "--out", str(self.assembled)]),
+            ]
         steps = [
             ("build", self.work, self.built, runner.main, ["build", "--pins", str(PINS), "--work", str(self.work)]),
             ("assemble", self.pe_runner, self.assembled_ok, runner.main,
@@ -227,11 +286,23 @@ def renew(data, live, pfx):
     if os.path.lexists(pfx / profiles.MARKER) and not prefix.forward_ok(pfx, stamp):
         last = prefix.runner_history(pfx)["runner"]
         raise ValueError(f"{pfx} was last used by {last}, newer than {name}; the runner in use is unchanged, update Halation")
-    staged, journal = RunnerSet(data / rebuild.STAGING, live.base, live.pins), rebuild.state(data)
+    staged = RunnerSet(data / rebuild.STAGING, live.base, live.pins, overlay=live.overlay,
+                       overlay_archive=live.overlay_archive)
+    journal = rebuild.state(data)
     resumed = journal and journal["state"] in ("building", "ready") and journal["inputs"] == live.inputs()
     if not resumed:
         rebuild.discard(data)
-    rebuild.check_space(data)
+    rebuild.check_space(data, first_set=2 * 10**9 if live.overlay else rebuild.FIRST_SET)
+    if live.overlay:
+        overlay_dir = live.overlay_archive.parent
+        def overlay_fetched():
+            if live.overlay_archive.is_symlink():
+                raise ValueError(f"unsafe cached overlay: {live.overlay_archive}")
+            if not os.path.lexists(live.overlay_archive):
+                raise Outdated
+            return live.overlay_archive.is_file() and runner.sha256(live.overlay_archive) == live.overlay["sha256"]
+        run_steps([("fetch-overlay", overlay_dir, overlay_fetched, runner.main,
+                    ["fetch-overlay", "--pins", str(PINS), "--dest", str(overlay_dir)])])
     if resumed:
         rebuild.resume(data)
     else:
@@ -271,21 +342,36 @@ def setup_main(argv=None):
     parser.add_argument("installer")
     parser.add_argument("--data")
     parser.add_argument("--profile", help="another app's profile.json; give each app its own --data")
+    parser.add_argument("--build-from-source", action="store_true",
+                        help="compile the Wine patches locally instead of applying a prebuilt overlay")
     args = parser.parse_args(argv)
     try:
-        missing = [name for name in runner.TOOLS + runner.UNIX_TOOLS + ["umu-run"] if not shutil.which(name)]
-        if not runner.llvm_ar():
-            missing.append("llvm-ar")
-        lacking = runner.missing_packages()
-        if missing or lacking:
-            raise ValueError("; ".join(["missing required tools: " + ", ".join(missing)] * bool(missing)
-                                       + ["missing development packages (pkg-config names): " + ", ".join(lacking)] * bool(lacking))
-                             + ". docs/install.md lists one command per distribution that installs them all")
+        pins_bytes = PINS.read_bytes()
+        pins = json.loads(pins_bytes)
+        overlay = None if args.build_from_source else runner.overlay_pins(pins)
+        if overlay:
+            patches = runner.our_patches()
+            pe_id = runner.patch_identity(pins_bytes, runner.mode_patches(patches, "pe"), "pe")
+            unix_patches = runner.mode_patches(patches, "unix")
+            unix_id = runner.patch_identity(pins_bytes, unix_patches, "unix") if unix_patches else None
+            if ("pe_identity" in overlay and overlay["pe_identity"] != pe_id) \
+                    or ("unix_identity" in overlay and overlay["unix_identity"] != unix_id):
+                raise ValueError("local patches or pins differ from the pinned overlay; pass --build-from-source to compile locally")
+            if not shutil.which("umu-run"):
+                raise ValueError("missing required tools: umu-run. docs/install.md lists one command per distribution that installs them all")
+        else:
+            missing = [name for name in runner.TOOLS + runner.UNIX_TOOLS + ["umu-run"] if not shutil.which(name)]
+            if not runner.llvm_ar():
+                missing.append("llvm-ar")
+            lacking = runner.missing_packages()
+            if missing or lacking:
+                raise ValueError("; ".join(["missing required tools: " + ", ".join(missing)] * bool(missing)
+                                           + ["missing development packages (pkg-config names): " + ", ".join(lacking)] * bool(lacking))
+                                 + ". docs/install.md lists one command per distribution that installs them all")
         installer = Path(args.installer).resolve()
         if not installer.is_file():
             raise ValueError("a local installer file is required")
         data = data_directory(args.data)
-        pins = json.loads(PINS.read_bytes())
         profile_file = Path(args.profile).resolve() if args.profile else PROFILE
         raw = profile_file.read_bytes()
         profile, digest = profiles.load_profile(raw), hashlib.sha256(raw).hexdigest()
@@ -301,7 +387,7 @@ def setup_main(argv=None):
                 raise Outdated
             return True
 
-        live = RunnerSet(data, base, pins)
+        live = RunnerSet(data, base, pins, overlay=overlay)
         with rebuild.lock(data):
             rebuild.recover(data)
             profiles.recover_marker(pfx)  # before the runner: by the record it is known not to be older than the last one

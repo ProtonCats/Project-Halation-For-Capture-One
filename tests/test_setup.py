@@ -94,14 +94,15 @@ class Setup(unittest.TestCase):
     def process(self, cmd, **kwargs):
         if Path(cmd[0]).name == "wineserver":
             return subprocess.CompletedProcess(cmd, 0)
-        if cmd[0] == "umu-run":
+        self.assertEqual(cmd[0], "umu-run")
+        args = cmd[1:]
+        if args == ["wineboot", "-u"] and not st.px.ready(self.prefix):
             self.prefix.mkdir(parents=True, exist_ok=True)
             (self.prefix / "system.reg").write_text('"ProgramFilesDir"="C:\\\\Program Files"\n')
             self.start()
             stage = "create"
         else:
             self.start()
-            args = cmd[1:]
             if args[0] == "wineboot":
                 stage = "wineboot"
             elif args[0] == "winecfg":
@@ -135,7 +136,7 @@ class Setup(unittest.TestCase):
         self.events.append(stage)
         if stage == self.fail_at:
             return subprocess.CompletedProcess(cmd, 9)
-        if self.tamper_program and cmd[0] != "umu-run":
+        if self.tamper_program and stage != "create":
             self.put_program(self.tamper_program)
         if stage == self.tamper:
             (self.install / "program.dll").write_bytes(b"tampered")
@@ -759,7 +760,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.apply(), 0)
         seen, real = [], self.process
         def process(cmd, **kwargs):
-            if Path(cmd[0]).name == "wine":
+            if cmd[0] == "umu-run":
                 record = json.loads(self.marker.read_text())
                 seen.append((record["profile_sha256"], record["shape"]))
             return real(cmd, **kwargs)
@@ -813,7 +814,7 @@ class Setup(unittest.TestCase):
         real = self.process
         def process(cmd, **kwargs):
             result = real(cmd, **kwargs)
-            if Path(cmd[0]).name == "wine":
+            if cmd[0] == "umu-run":
                 (self.install / "program.dll").unlink(missing_ok=True)
             return result
         self.profile["registry"][0]["data"] = 0
@@ -991,8 +992,9 @@ class Setup(unittest.TestCase):
         self.write_profile()
         real = self.process
         def process(cmd, **kwargs):
+            creating = cmd == ["umu-run", "wineboot", "-u"] and not st.px.ready(self.prefix)
             result = real(cmd, **kwargs)
-            if cmd[0] == "umu-run":
+            if creating:
                 (self.install / "Common Files").mkdir(parents=True)
             return result
         with patch.object(st.px.subprocess, "run", side_effect=process):
@@ -1007,8 +1009,9 @@ class Setup(unittest.TestCase):
         self.write_profile()
         real = self.process
         def process(cmd, **kwargs):
+            creating = cmd == ["umu-run", "wineboot", "-u"] and not st.px.ready(self.prefix)
             result = real(cmd, **kwargs)
-            if cmd[0] == "umu-run":
+            if creating:
                 self.install.mkdir(parents=True)
             elif cmd[1:2] == ["winecfg"]:
                 (self.install / "early").write_bytes(b"x")
@@ -1024,8 +1027,9 @@ class Setup(unittest.TestCase):
         def process(cmd, **kwargs):
             if Path(cmd[-2] if len(cmd) > 2 else cmd[0]).name == "local.exe":
                 return subprocess.CompletedProcess(cmd, 0)
+            creating = cmd == ["umu-run", "wineboot", "-u"] and not st.px.ready(self.prefix)
             result = real(cmd, **kwargs)
-            if cmd[0] == "umu-run":
+            if creating:
                 self.install.mkdir(parents=True)
             return result
         with patch.object(st.px.subprocess, "run", side_effect=process), \
@@ -1164,8 +1168,8 @@ class Setup(unittest.TestCase):
                 patch.object(st.px.subprocess, "run", side_effect=process):
             self.assertEqual(self.reapply(), 0, self.errors.getvalue())
         shown, prefix = {"DISPLAY", "WAYLAND_DISPLAY"}, str(self.prefix)
-        self.assertEqual(seen[:3], [("wine", "wineboot", set(), prefix), ("wineserver", "-w", set(), prefix), ("wine", "winecfg", shown, prefix)])
-        self.assertEqual(seen[-1], ("wineserver", "-w", shown, prefix))
+        self.assertEqual(seen[:2], [("umu-run", "wineboot", set(), prefix), ("umu-run", "winecfg", shown, prefix)])
+        self.assertTrue(all(tool == "umu-run" for tool, _, _, _ in seen))
 
     def test_an_older_runner_file_counts_as_another_one_too(self):
         self.follows()
@@ -1374,7 +1378,7 @@ class Setup(unittest.TestCase):
 
     def runtime_process(self, cmd, **kwargs):
         result = self.process(cmd, **kwargs)
-        if Path(cmd[0]).name == "wine":
+        if cmd[0] == "umu-run":
             self.save_runtime_registry()
         return result
 
@@ -1425,36 +1429,33 @@ class Setup(unittest.TestCase):
                 self.assertEqual(self.events, [])
                 self.assertIn("already applied; nothing changed", self.output.getvalue())
 
-    def test_finish_has_one_guard_and_one_wait_for_all_repairs(self):
+    def test_finish_has_one_guard_and_runs_every_repair_through_umu(self):
         self.prepare_runtime()
-        waits = []
+        commands = []
         def process(cmd, **kwargs):
-            if Path(cmd[0]).name == "wineserver":
-                waits.append(cmd)
+            commands.append(cmd)
             return self.runtime_process(cmd, **kwargs)
         with patch.object(st, "guarded", wraps=st.guarded) as guard, \
                 patch.object(st.px.subprocess, "run", side_effect=process):
             args = SimpleNamespace(runner=str(self.runner), prefix=str(self.prefix))
             self.assertEqual(st.finish_netfx48(args), 0)
         self.assertEqual(guard.call_count, 1)
-        self.assertEqual(len(waits), 1)
+        self.assertEqual([cmd[:2] for cmd in commands],
+                         [["umu-run", "winecfg"], ["umu-run", "reg"], ["umu-run", "reg"], ["umu-run", "reg"]])
 
-    def test_every_windows_step_and_wait_is_bounded_and_timeouts_refuse_completion(self):
-        for target in ("prerequisite", "winecfg", "reg", "installer", "wineserver"):
+    def test_every_windows_step_is_bounded_and_timeouts_refuse_completion(self):
+        for target in ("prerequisite", "winecfg", "reg", "installer"):
             self.prefix = self.root / target
             def process(cmd, **kwargs):
-                if Path(cmd[0]).name in ("wine", "wineserver"):
+                if cmd[0] == "umu-run" and not (cmd[1:] == ["wineboot", "-u"] and not st.px.ready(self.prefix)):
                     self.assertGreater(kwargs.get("timeout", 0), 0)
-                    name = Path(cmd[0]).name
-                    matches = target == "wineserver" and name == "wineserver"
-                    if name == "wine":
-                        matches = matches or cmd[1] == target
-                        if target == "installer":
-                            matches = cmd[1] == str(self.installer)
-                            if matches:
-                                self.assertGreaterEqual(kwargs["timeout"], 1800)
-                        if target == "prerequisite":
-                            matches = cmd[1].endswith("runtime.exe")
+                    matches = cmd[1] == target
+                    if target == "installer":
+                        matches = cmd[1] == str(self.installer)
+                        if matches:
+                            self.assertGreaterEqual(kwargs["timeout"], 1800)
+                    if target == "prerequisite":
+                        matches = cmd[1].endswith("runtime.exe")
                     if matches:
                         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
                 return self.process(cmd, **kwargs)
@@ -1463,25 +1464,24 @@ class Setup(unittest.TestCase):
                     self.apply()
             self.assertFalse((self.prefix / st.MARKER).exists())
 
-    def test_delete_missing_registry_value_succeeds_but_other_errors_fail(self):
-        for missing in (True, False):
-            self.prefix = self.root / ("absent" if missing else "denied")
+    def test_delete_missing_registry_value_succeeds_with_umu_info_but_fails_on_errors(self):
+        for label, message, ok in (
+            ("absent", "INFO: umu-launcher version 1.4.4\n00ac:fixme:diagnostic\nreg: Unable to find the specified registry value\n", True),
+            ("denied", "INFO: umu-launcher version 1.4.4\nreg: Access denied\n", False),
+            ("umu-error", "ERROR: umu failed to start container\nreg: Unable to find the specified registry value\n", False),
+        ):
+            self.prefix = self.root / label
             def process(cmd, **kwargs):
                 if len(cmd) > 2 and cmd[1:3] == ["reg", "delete"]:
-                    message = "reg: Unable to find the specified registry value" if missing else "reg: Access denied"
-                    message = "00ac:fixme:diagnostic\n" + message
-                    output = kwargs.get("stdout")
-                    if hasattr(output, "write"):
-                        output.write(message)
-                    return subprocess.CompletedProcess(cmd, 1, stdout=message)
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=message)
                 return self.process(cmd, **kwargs)
-            with self.subTest(missing=missing), patch.object(st.px.subprocess, "run", side_effect=process):
-                if missing:
+            with self.subTest(label=label), patch.object(st.px.subprocess, "run", side_effect=process):
+                if ok:
                     self.assertEqual(self.apply(), 0)
                 else:
                     with self.assertRaises(SystemExit):
                         self.apply()
-            self.assertEqual((self.prefix / st.MARKER).exists(), missing)
+            self.assertEqual((self.prefix / st.MARKER).exists(), ok)
 
     def test_finish_refuses_a_change_to_the_installed_tree(self):
         self.prepare_runtime()
@@ -1512,28 +1512,30 @@ class Setup(unittest.TestCase):
             self.apply()
         self.assertFalse(self.marker.exists())
 
-    def test_windows_finally_preserves_original_error_and_skips_wait_on_timeout(self):
+    def test_windows_requires_umu_run_and_preserves_original_error(self):
         self.apply()
-        waits = []
-        def fail_with_hung_server(cmd, **kwargs):
-            if Path(cmd[0]).name == "wineserver":
-                waits.append(cmd)
-                raise SystemExit("runner.py: timed out (300s): wineserver -w")
-            raise SystemExit("runner.py: timed out (1800s): installer.exe")
-        with patch.object(st.runner, "run", side_effect=fail_with_hung_server):
-            with self.assertRaisesRegex(SystemExit, "1800s"):
-                st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["installer.exe"]))
-        self.assertEqual(waits, [])
+        with patch.object(st.px.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(SystemExit, "umu-run not found"):
+                st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["winecfg"]))
 
-        def fail_then_wait_error(cmd, **kwargs):
-            if Path(cmd[0]).name == "wineserver":
-                waits.append(cmd)
-                raise OSError("wineserver gone")
+        seen = []
+        def capture(cmd, **kwargs):
+            seen.append((cmd, kwargs["env"]))
+            return subprocess.CompletedProcess(cmd, 0)
+        with patch.object(st.px.subprocess, "run", side_effect=capture):
+            st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["winecfg", "-v", "win10"]))
+        self.assertEqual(seen[0][0], ["umu-run", "winecfg", "-v", "win10"])
+        self.assertEqual(seen[0][1]["WINEPREFIX"], str(self.prefix))
+        self.assertEqual(seen[0][1]["PROTONPATH"], str(self.runner))
+        self.assertEqual(seen[0][1]["UMU_RUNTIME_UPDATE"], "0")
+        self.assertNotIn("PROTON_VERB", seen[0][1])
+
+        def fail_step(cmd, **kwargs):
             raise ValueError("original step error")
-        with patch.object(st.runner, "run", side_effect=fail_then_wait_error):
+        with patch.object(st.runner, "run", side_effect=fail_step), \
+                patch.object(st, "unchanged", side_effect=OSError("post-check error")):
             with self.assertRaisesRegex(ValueError, "original step error"):
                 st.windows(self.runner, self.prefix, self.profile["install_dir"], lambda step: step(["winecfg"]))
-        self.assertEqual(len(waits), 1)
 
     def test_reg_delete_pins_c_locale(self):
         seen_env = []

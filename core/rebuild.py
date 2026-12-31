@@ -134,10 +134,10 @@ def size(root):
                for name in NAMES for folder, _, files in os.walk(root / name) for file in files)
 
 
-def check_space(data):
+def check_space(data, first_set=FIRST_SET):
     """Refuse when the disk cannot hold a second set beside the present one; what is staged already counts as room."""
     present = size(data)
-    need = (present + MARGIN if present else FIRST_SET) - size(data / STAGING)
+    need = (present + MARGIN if present else first_set) - size(data / STAGING)
     free = shutil.disk_usage(data).free
     if free < need:
         raise ValueError(f"building the runner needs {need / 1e9:.1f} GB in {data}, {free / 1e9:.1f} GB free; nothing was changed")

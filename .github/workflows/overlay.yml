@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 ProtonCats and contributors
+# SPDX-License-Identifier: MIT
+name: overlay
+
+on:
+  workflow_dispatch:
+    inputs:
+      pins:
+        description: Path to the runner pins file
+        default: core/runner/ge-proton11-12.json
+        required: true
+      publish_release:
+        description: Publish a GitHub Release with the overlay and LGPL source metadata
+        type: boolean
+        default: false
+      release_tag:
+        description: Git tag to publish when publish_release is true (defaults to overlay-<ge_tag>)
+        default: ""
+        required: false
+  push:
+    tags:
+      - "overlay-*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-overlay:
+    runs-on: ubuntu-24.04
+    container:
+      image: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    outputs:
+      overlay_name: ${{ steps.package.outputs.overlay_name }}
+      overlay_sha256: ${{ steps.package.outputs.overlay_sha256 }}
+      ge_tag: ${{ steps.package.outputs.ge_tag }}
+      release_tag: ${{ steps.package.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Install missing sniper SDK build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf binutils bison clang curl flex gcc git lld llvm make patch pkg-config python3 \
+            libdbus-1-dev libegl-dev libfontconfig-dev libfreetype-dev libvulkan-dev libwayland-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev \
+            libxinerama-dev libxkbcommon-dev libxkbregistry-dev libxrandr-dev libxrender-dev \
+            ocl-icd-opencl-dev opencl-headers
+
+      - name: Build patched runner and package overlay
+        id: package
+        env:
+          PINS: ${{ inputs.pins || 'core/runner/ge-proton11-12.json' }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          WORK=/tmp/halation-overlay-work
+          DIST="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$WORK" "$DIST"
+          GE_TAG=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["ge_tag"])' "$PINS")
+          GE_ASSET=$(python3 -c 'import json, sys; p=json.load(open(sys.argv[1])); print(p.get("ge_asset", p["ge_tag"]))' "$PINS")
+          BASE="$WORK/runners/$GE_ASSET"
+          PE_OUT="$WORK/runners/patched-pe"
+          PATCHED="$WORK/runners/patched"
+          OVERLAY="$DIST/halation-overlay-${GE_ASSET}.tar.gz"
+
+          python3 core/runner.py fetch --pins "$PINS" --dest "$WORK/runners"
+          python3 core/runner.py build --pins "$PINS" --work "$WORK/pe-work"
+          python3 core/runner.py assemble --pins "$PINS" --work "$WORK/pe-work" --base "$BASE" --out "$PE_OUT"
+          python3 core/runner.py build --mode unix --pins "$PINS" --work "$WORK/unix-work" --base "$PE_OUT"
+          python3 core/runner.py assemble --mode unix --pins "$PINS" --work "$WORK/unix-work" --base "$PE_OUT" --out "$PATCHED"
+          python3 core/runner.py package-overlay --pins "$PINS" --base "$BASE" --patched "$PATCHED" \
+            --out "$OVERLAY" --source-meta "$DIST"
+
+          # Self-test applying the packaged overlay onto a clean base runner.
+          python3 core/runner.py apply-overlay --pins "$PINS" --overlay "$OVERLAY" --base "$BASE" --out "$WORK/runners/verified"
+
+          SHA=$(awk '{print $1}' "${OVERLAY}.sha256")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="overlay-${GE_TAG}"
+          fi
+          {
+            echo "overlay_name=$(basename "$OVERLAY")"
+            echo "overlay_sha256=$SHA"
+            echo "ge_tag=$GE_TAG"
+            echo "release_tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload overlay artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: halation-overlay
+          path: |
+            dist/halation-overlay-*.tar.gz
+            dist/halation-overlay-*.tar.gz.sha256
+            dist/source-metadata.json
+            dist/patches.tar.gz
+
+  attest-and-release:
+    needs: build-overlay
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download overlay artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: halation-overlay
+          path: dist
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            dist/halation-overlay-*.tar.gz
+            dist/halation-overlay-*.tar.gz.sha256
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-overlay.outputs.release_tag }}
+          GE_TAG: ${{ needs.build-overlay.outputs.ge_tag }}
+          OVERLAY_NAME: ${{ needs.build-overlay.outputs.overlay_name }}
+          OVERLAY_SHA256: ${{ needs.build-overlay.outputs.overlay_sha256 }}
+        run: |
+          set -euo pipefail
+          NOTES="Prebuilt Steam Linux Runtime 3.0 (sniper) overlay for ${GE_TAG}.
+
+          - Overlay: \`${OVERLAY_NAME}\`
+          - SHA-256: \`${OVERLAY_SHA256}\`
+          - LGPL-2.1 source metadata: \`source-metadata.json\` and \`patches.tar.gz\`"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Overlay ${GE_TAG}" --notes "$NOTES"
+          fi

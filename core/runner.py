@@ -3,9 +3,12 @@
 # SPDX-License-Identifier: MIT
 """Rebuild a Proton runner's Wine DLLs with the patches in patches/, and overlay them on that runner.
 
-  runner.py fetch    --pins core/runner/ge-proton11-12.json --dest DIR
-  runner.py build    --pins core/runner/ge-proton11-12.json --work DIR [--jobs N]
-  runner.py assemble --pins ... --work DIR --base <installed runner> --out <new runner dir>
+  runner.py fetch           --pins core/runner/ge-proton11-12.json --dest DIR
+  runner.py build           --pins core/runner/ge-proton11-12.json --work DIR [--jobs N]
+  runner.py assemble        --pins ... --work DIR --base <installed runner> --out <new runner dir>
+  runner.py fetch-overlay   --pins core/runner/ge-proton11-12.json --dest DIR
+  runner.py apply-overlay   --pins ... --overlay FILE --base <installed runner> --out <new runner dir>
+  runner.py package-overlay --pins ... --base <installed runner> --patched <runner> --out FILE [--source-meta DIR]
 
 build fetches the pinned Wine, wine-staging and runner trees, prepares Wine the way the runner's own build does,
 applies the runner's own patches for each DLL our patches touch and then ours, and builds those DLLs for x86_64
@@ -14,8 +17,10 @@ installed: git, curl, autoconf, autoheader, perl, bison, flex, make, gcc, clang,
 """
 import argparse
 import copy
+import gzip
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -25,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
 
@@ -66,6 +72,54 @@ UNIX_PACKAGES = ["x11", "xi", "xext", "xrandr", "xrender", "xfixes", "xcursor", 
                  "wayland-client", "xkbcommon", "xkbregistry", "OpenCL", "freetype2", "fontconfig", "dbus-1", "egl"]
 # GE's proton script forces opencl to "n,d" (disabled unless a native DLL exists); this line is made a no-op.
 OPENCL_OVERRIDE = 'self.dlloverrides["opencl"] = "n,d"'
+OVERLAY_ROOT = "halation-overlay"
+OVERLAY_FORMAT = 1
+
+
+def https_url(address):
+    if not isinstance(address, str):
+        return False
+    url = urllib.parse.urlsplit(address)
+    return bool(url.scheme == "https" and url.hostname and not url.username and not url.password and not url.fragment)
+
+
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects to HTTPS URLs only."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not https_url(newurl):
+            die("overlay download was redirected to an address without HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def overlay_pins(pins):
+    """Validate optional prebuilt overlay pins; returns None when no overlay is pinned."""
+    spec = pins.get("overlay")
+    if spec is None:
+        return None
+    if not isinstance(spec, dict):
+        die("invalid overlay pins")
+    url, digest = spec.get("url"), spec.get("sha256")
+    if not https_url(url):
+        die("overlay url must be HTTPS without credentials or fragments")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        die("missing or invalid overlay pin: sha256")
+    out = {"url": url, "sha256": digest.lower()}
+    for key in ("pe_identity", "unix_identity"):
+        if key in spec and spec[key] is not None:
+            if not isinstance(spec[key], str) or not re.fullmatch(r"[0-9a-fA-F]{64}", spec[key]):
+                die(f"invalid overlay pin: {key}")
+            out[key] = spec[key].lower()
+    return out
+
+
+def overlay_files(pe_patches, unix_patches):
+    """Expected relative file paths carried by a prebuilt overlay."""
+    files = {f"files/lib/wine/x86_64-windows/{dll}.dll" for _, dlls in pe_patches for dll in dlls}
+    if unix_patches:
+        files.update(UNIX_FILES.values())
+        files.add("proton")
+    return sorted(files)
 
 
 
@@ -719,9 +773,303 @@ def assemble_unix(args):
     return 0
 
 
+def extract_overlay(archive, dest):
+    """Extract a prebuilt overlay tarball containing only regular files under OVERLAY_ROOT."""
+    root = (dest / OVERLAY_ROOT).resolve()
+    files = []
+
+    def checked(member):
+        name = PurePosixPath(member.name)
+        if name.is_absolute() or ".." in name.parts or not name.parts or name.parts[0] != OVERLAY_ROOT:
+            raise ValueError(f"unsafe overlay member: {member.name}")
+        if name == PurePosixPath(OVERLAY_ROOT) and not member.isdir():
+            raise ValueError(f"unsafe overlay root: {member.name}")
+        path = dest / member.name
+        if not path.resolve().is_relative_to(root):
+            raise ValueError(f"unsafe overlay member: {member.name}")
+        if not member.isfile() and not member.isdir():
+            raise ValueError(f"unsafe overlay member type: {member.name}")
+        if member.isfile():
+            files.append(str(name.relative_to(OVERLAY_ROOT)))
+        member = copy.copy(member)
+        member.mode &= 0o755
+        member.uid = member.gid = member.uname = member.gname = None
+        return member
+
+    with tarfile.open(archive, "r:gz") as tar:
+        checked_members = [checked(member) for member in tar.getmembers()]
+        data_filter = getattr(tarfile, "data_filter", None)
+        if data_filter is not None:
+            tar.extractall(dest, members=checked_members, filter=data_filter)
+        else:
+            tar.extractall(dest, members=checked_members)
+    if not root.is_dir() or root.is_symlink() or not (root / "overlay.json").is_file():
+        raise ValueError(f"overlay archive has no {OVERLAY_ROOT}/overlay.json")
+    return root, sorted(files)
+
+
+def fetch_overlay(args):
+    try:
+        pins = json.loads(Path(args.pins).read_text())
+        spec = overlay_pins(pins)
+        if not spec:
+            die("no overlay is pinned")
+        dest = Path(args.dest).resolve()
+        if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+            die("unsafe overlay cache directory")
+        target = dest / f"{spec['sha256']}-overlay.tar.gz"
+        if target.is_symlink():
+            die("unsafe cached overlay")
+        if target.exists():
+            if sha256(target) != spec["sha256"]:
+                target.unlink()
+                die(f"checksum mismatch for {target.name}")
+            print(f"verified {target}")
+            return 0
+        dest.mkdir(parents=True, exist_ok=True)
+        opener = urllib.request.build_opener(SafeRedirect())
+        with tempfile.TemporaryDirectory(prefix=".fetch-overlay-", dir=dest) as tmp:
+            partial = Path(tmp) / "overlay.part"
+            digest = hashlib.sha256()
+            with opener.open(spec["url"], timeout=60) as response, partial.open("wb") as out:
+                while block := response.read(1 << 20):
+                    out.write(block)
+                    digest.update(block)
+            if digest.hexdigest() != spec["sha256"]:
+                die(f"checksum mismatch for {target.name}")
+            os.replace(partial, target)
+        print(f"fetched {target}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException) as ex:
+        die(f"overlay fetch failed: {ex}")
+
+
+def write_deterministic_targz(out_path, entries):
+    """Write a reproducible gzip tarball from [(archive_name, bytes, mode), ...] atomically."""
+    refuse_link(out_path)
+    out = Path(out_path).resolve()
+    if os.path.lexists(out):
+        die(f"{out} exists; refusing to overwrite")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".overlay-", suffix=".tmp", dir=out.parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        with tmp.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz, \
+                tarfile.open(fileobj=gz, mode="w") as tar:
+            dirs = set()
+            for arcname, _, _ in entries:
+                parent = PurePosixPath(arcname).parent
+                while parent != PurePosixPath("."):
+                    dirs.add(str(parent))
+                    parent = parent.parent
+            for folder in sorted(dirs):
+                info = tarfile.TarInfo(folder)
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                info.mtime = 0
+                tar.addfile(info)
+            for arcname, data, mode in sorted(entries, key=lambda item: item[0]):
+                info = tarfile.TarInfo(arcname)
+                info.size = len(data)
+                info.mode = mode
+                info.mtime = 0
+                tar.addfile(info, io.BytesIO(data))
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return out
+
+
+def package_overlay(args):
+    pins_path = Path(args.pins).resolve()
+    pins_bytes = pins_path.read_bytes()
+    pins = json.loads(pins_bytes)
+    base, patched = Path(args.base).resolve(), Path(args.patched).resolve()
+    patches = our_patches()
+    pe_patches, unix_patches = mode_patches(patches, "pe"), mode_patches(patches, "unix")
+    pe_id = patch_identity(pins_bytes, pe_patches, "pe")
+    unix_id = patch_identity(pins_bytes, unix_patches, "unix") if unix_patches else None
+    manifest_path = patched / "halation-runner.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        die(f"{patched} has no halation-runner.json")
+    manifest = json.loads(manifest_path.read_bytes())
+    if manifest.get("base") != pins["ge_tag"] or manifest.get("patches") != sorted(p.name for p, _ in patches):
+        die("patched runner manifest does not match pins or patches")
+    expected_dlls = sorted({f"{dll}.dll" for _, dlls in pe_patches for dll in dlls})
+    if sorted(manifest.get("dlls", {})) != expected_dlls:
+        die("patched runner DLL set does not match PE patches")
+    if unix_patches:
+        unix_base(pins, base)
+        if manifest.get("unix", {}).get("identity") != unix_id \
+                or manifest.get("unix", {}).get("driver_version") != pins["unix"]["driver_version"]:
+            die("patched runner Unix identity or driver version mismatch")
+    files_meta, entries = {}, []
+    for relative in overlay_files(pe_patches, unix_patches):
+        src, orig = patched / relative, base / relative
+        safe_library(patched, Path(relative).parent)
+        safe_library(base, Path(relative).parent)
+        if src.is_symlink() or not src.is_file():
+            die(f"missing patched file: {relative}")
+        if orig.is_symlink() or not orig.is_file():
+            die(f"missing base file: {relative}")
+        if relative.startswith("files/lib/wine/x86_64-windows/") and relative.endswith(".dll") \
+                and Path(relative).name in expected_dlls:
+            import_names(src)
+            recorded = manifest["dlls"][Path(relative).name]
+        elif relative == "proton":
+            expected_script = allow_opencl(orig.read_text()).encode()
+            if src.read_bytes() != expected_script:
+                die("patched proton script does not match expected opencl override change")
+            recorded = manifest["unix"]["proton"]
+        else:
+            recorded = manifest["unix"]["files"][relative]
+        src_hash, orig_hash = sha256(src), sha256(orig)
+        if recorded != {"sha256": src_hash, "replaces": orig_hash}:
+            die(f"patched runner hash mismatch: {relative}")
+        files_meta[relative] = recorded
+        entries.append((f"{OVERLAY_ROOT}/{relative}", src.read_bytes(), 0o755))
+    overlay_meta = {
+        "format": OVERLAY_FORMAT,
+        "base": pins["ge_tag"],
+        "ge_asset": pins.get("ge_asset", pins["ge_tag"]),
+        "patches": sorted(p.name for p, _ in patches),
+        "pe_identity": pe_id,
+        "unix_identity": unix_id,
+        "driver_version": pins["unix"]["driver_version"] if unix_patches else None,
+        "files": files_meta,
+    }
+    entries.append((f"{OVERLAY_ROOT}/overlay.json", (json.dumps(overlay_meta, indent=1, sort_keys=True) + "\n").encode(), 0o644))
+    out = write_deterministic_targz(args.out, entries)
+    digest = sha256(out)
+    checksum_path = out.with_name(out.name + ".sha256")
+    checksum_path.write_text(f"{digest}  {out.name}\n")
+    if args.source_meta:
+        meta_dir = Path(args.source_meta).resolve()
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        source_pins = {key: pins[key] for key in ("ge_tag", "ge_asset", "ge_url", "wine_url", "wine_commit",
+                                                  "wine_revert", "staging_url", "staging_commit", "vulkan_docs")
+                       if key in pins}
+        if "unix" in pins:
+            source_pins["unix"] = {key: pins["unix"][key] for key in ("ge_commit", "prep_path", "prep_sha256",
+                                                                      "wineopenxr_tree", "driver_version")
+                                   if key in pins["unix"]}
+        source_meta = {
+            "license": "LGPL-2.1-or-later",
+            "overlay_file": out.name,
+            "overlay_sha256": digest,
+            "pe_identity": pe_id,
+            "unix_identity": unix_id,
+            "pins_file": pins_path.name,
+            "pins": source_pins,
+            "patches": [{"name": p.name, "sha256": sha256(p)} for p, _ in patches],
+            "build_command": "./setup --build-from-source <installer>",
+        }
+        (meta_dir / "source-metadata.json").write_text(json.dumps(source_meta, indent=1, sort_keys=True) + "\n")
+        patch_entries = [(f"patches/{p.name}", p.read_bytes(), 0o644) for p, _ in patches]
+        patch_entries.append((f"core/runner/{pins_path.name}", pins_bytes, 0o644))
+        lgpl = REPO / "LICENSES/LGPL-2.1-or-later.txt"
+        if lgpl.is_file():
+            patch_entries.append(("LICENSES/LGPL-2.1-or-later.txt", lgpl.read_bytes(), 0o644))
+        write_deterministic_targz(meta_dir / "patches.tar.gz", patch_entries)
+    print(f"packaged {out}  {digest}")
+    return 0
+
+
+def apply_overlay(args):
+    pins_bytes = Path(args.pins).read_bytes()
+    pins = json.loads(pins_bytes)
+    overlay_path = Path(args.overlay).resolve()
+    base, out = Path(args.base).resolve(), Path(args.out).resolve()
+    refuse_link(args.out)
+    if os.path.lexists(out):
+        die(f"{out} exists; refusing to overwrite")
+    if out.is_relative_to(base):
+        die("output must be outside the base runner")
+    if overlay_path.is_symlink() or not overlay_path.is_file():
+        die(f"overlay archive not found: {overlay_path}")
+    overlay_digest = sha256(overlay_path)
+    pinned = overlay_pins(pins)
+    if pinned and overlay_digest != pinned["sha256"]:
+        die("overlay archive checksum mismatch")
+    patches = our_patches()
+    pe_patches, unix_patches = mode_patches(patches, "pe"), mode_patches(patches, "unix")
+    pe_id = patch_identity(pins_bytes, pe_patches, "pe")
+    unix_id = patch_identity(pins_bytes, unix_patches, "unix") if unix_patches else None
+    expected_dlls = sorted({f"{dll}.dll" for _, dlls in pe_patches for dll in dlls})
+    expected_files = overlay_files(pe_patches, unix_patches)
+    if unix_patches:
+        unix_base(pins, base)
+    else:
+        safe_library(base, Path("files/lib/wine/x86_64-windows"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".apply-overlay-", dir=out.parent) as temporary:
+        extracted_dir = Path(temporary) / "overlay"
+        extracted_dir.mkdir()
+        root, archive_files = extract_overlay(overlay_path, extracted_dir)
+        meta = json.loads((root / "overlay.json").read_bytes())
+        if meta.get("format") != OVERLAY_FORMAT:
+            die("unsupported overlay format")
+        if meta.get("base") != pins["ge_tag"] or meta.get("patches") != sorted(p.name for p, _ in patches):
+            die("overlay does not match pinned release or patches; use --build-from-source")
+        if meta.get("pe_identity") != pe_id or meta.get("unix_identity") != unix_id:
+            die("overlay identity does not match current pins or patches; use --build-from-source")
+        if unix_patches and meta.get("driver_version") != pins["unix"]["driver_version"]:
+            die("overlay driver version mismatch")
+        if sorted(f for f in archive_files if f != "overlay.json") != expected_files:
+            die("overlay file list does not match expected files")
+        if not isinstance(meta.get("files"), dict) or sorted(meta["files"]) != expected_files:
+            die("overlay metadata file list mismatch")
+        for relative in expected_files:
+            entry = meta["files"][relative]
+            src, orig = root / relative, base / relative
+            safe_library(base, Path(relative).parent)
+            if orig.is_symlink() or not orig.is_file():
+                die(f"base runner missing {relative}")
+            if sha256(src) != entry.get("sha256"):
+                die(f"overlay file hash mismatch: {relative}")
+            if sha256(orig) != entry.get("replaces"):
+                die(f"base runner hash mismatch for overlay: {relative}")
+            if relative.startswith("files/lib/wine/x86_64-windows/") and Path(relative).name in expected_dlls:
+                import_names(src)
+            if relative == "proton":
+                if src.read_bytes() != allow_opencl(orig.read_text()).encode():
+                    die("overlay proton script does not match expected opencl override change")
+        tree = Path(temporary) / "runner"
+        run(["cp", "-a", "--reflink=auto", str(base), str(tree)])
+        for relative in expected_files:
+            safe_library(tree, Path(relative).parent)
+            dest = tree / relative
+            dest.unlink()
+            shutil.copyfile(root / relative, dest)
+            dest.chmod(0o755)
+        manifest = {
+            "base": pins["ge_tag"],
+            "source": "overlay",
+            "overlay_sha256": overlay_digest,
+            "pe_identity": pe_id,
+            "patches": sorted(p.name for p, _ in patches),
+            "dlls": {dll: meta["files"][f"files/lib/wine/x86_64-windows/{dll}"] for dll in expected_dlls},
+        }
+        if unix_patches:
+            manifest["unix"] = {
+                "identity": unix_id,
+                "driver_version": pins["unix"]["driver_version"],
+                "artifacts": {name: meta["files"][rel]["sha256"] for name, rel in UNIX_FILES.items()},
+                "files": {rel: meta["files"][rel] for rel in UNIX_FILES.values()},
+                "proton": meta["files"]["proton"],
+            }
+        manifest_path = tree / "halation-runner.json"
+        manifest_path.unlink(missing_ok=True)
+        manifest_path.write_text(json.dumps(manifest, indent=1) + "\n")
+        os.rename(tree, out)
+    print(f"applied overlay {out}: {len(expected_files)} files")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["fetch", "build", "assemble"])
+    ap.add_argument("cmd", choices=["fetch", "build", "assemble", "fetch-overlay", "apply-overlay", "package-overlay"])
     ap.add_argument("--pins", required=True)
     ap.add_argument("--mode", choices=["pe", "unix"], default="pe")
     ap.add_argument("--work")
@@ -729,11 +1077,32 @@ def main(argv):
     ap.add_argument("--jobs", type=int)
     ap.add_argument("--base")
     ap.add_argument("--out")
+    ap.add_argument("--overlay")
+    ap.add_argument("--patched")
+    ap.add_argument("--source-meta")
     a = ap.parse_args(argv)
     if a.cmd == "fetch":
         if not a.dest:
             die("fetch needs --dest")
         return fetch_runner(a)
+    if a.cmd == "fetch-overlay":
+        if not a.dest:
+            die("fetch-overlay needs --dest")
+        return fetch_overlay(a)
+    if a.cmd == "apply-overlay":
+        if not (a.overlay and a.base and a.out):
+            die("apply-overlay needs --overlay, --base and --out")
+        try:
+            return apply_overlay(a)
+        except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, EOFError) as error:
+            die(str(error))
+    if a.cmd == "package-overlay":
+        if not (a.base and a.patched and a.out):
+            die("package-overlay needs --base, --patched and --out")
+        try:
+            return package_overlay(a)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            die(str(error))
     if not a.work:
         die(f"{a.cmd} needs --work")
     if a.cmd == "assemble" and not (a.base and a.out):

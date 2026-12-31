@@ -20,6 +20,7 @@ from core import entry as en
 from tests.test_peversion import pe
 
 REAL_APPLY = en.profiles.main
+REAL_RUNNER = en.runner.main
 
 
 class Entry(unittest.TestCase):
@@ -276,9 +277,8 @@ class Entry(unittest.TestCase):
         self.assertIn("the app updated itself: 1.0.0.0 to 1.1.0.0 (1 files changed)", self.stdout.getvalue())
         self.assertIn("profile updated in place", self.stdout.getvalue())
         self.assertRegex(self.stdout.getvalue(), r"prefix: complete")
-        self.assertEqual(self.ran, [["wine", "winecfg", "-v", "win10"],
-                                    ["wine", "reg", "add", "HKCU\\Software\\Wine\\Example", "/v", "Value", "/t", "REG_SZ", "/d", "1", "/f"],
-                                    ["wineserver", "-w"]])
+        self.assertEqual(self.ran, [["umu-run", "winecfg", "-v", "win10"],
+                                    ["umu-run", "reg", "add", "HKCU\\Software\\Wine\\Example", "/v", "Value", "/t", "REG_SZ", "/d", "1", "/f"]])
         self.assertEqual(program.read_bytes(), data)
         record = json.loads((pfx / en.profiles.MARKER).read_text())
         self.assertEqual((record["program_version"], record["profile_sha256"]), ("1.1.0.0", en.runner.sha256(self.profile)))
@@ -986,8 +986,8 @@ class Entry(unittest.TestCase):
         def wine(cmd, **kwargs):
             note.write_text(str(int(inf.stat().st_mtime)))
             return self.wine(cmd, **kwargs)
-        settings = [["wine", "winecfg", "-v", "win10"], ["wineserver", "-w"]]
-        update = [["wine", "wineboot", "-u"], ["wineserver", "-w"]]
+        settings = [["umu-run", "winecfg", "-v", "win10"]]
+        update = [["umu-run", "wineboot", "-u"]]
         with patch.object(en.prefix.subprocess, "run", side_effect=wine):
             self.assertEqual(self.setup(), 0, self.stderr.getvalue())
             self.assertEqual(self.ran, update + settings)
@@ -1042,15 +1042,15 @@ class Entry(unittest.TestCase):
         self.failing = None
         def wine(cmd, **kwargs):
             self.said.append(self.stderr.getvalue())
-            if Path(cmd[0]).name == "wine":
+            if Path(cmd[0]).name == "umu-run":
                 self.note.write_text(str(int(self.inf.stat().st_mtime)))
             result = self.wine(cmd, **kwargs)
             return subprocess.CompletedProcess(cmd, 9) if cmd[1] == self.failing else result
         self.enterContext(patch.object(en.prefix.subprocess, "run", side_effect=wine))
         self.assertEqual(self.setup(), 0, self.stderr.getvalue())
         self.installed = en.profiles.snapshot(self.pfx / "drive_c/Program Files/Example")
-        self.settings = [["wine", "winecfg", "-v", "win10"], ["wineserver", "-w"]]
-        self.updates = [["wine", "wineboot", "-u"], ["wineserver", "-w"]]
+        self.settings = [["umu-run", "winecfg", "-v", "win10"]]
+        self.updates = [["umu-run", "wineboot", "-u"]]
 
     def record(self, **changes):
         marker = self.pfx / en.profiles.MARKER
@@ -1328,3 +1328,107 @@ class Entry(unittest.TestCase):
             self.assertEqual(en.data_directory(None), self.root / "xdg" / en.PROJECT_SLUG)
         with patch.dict(os.environ, {"XDG_DATA_HOME": ""}), patch.object(Path, "home", return_value=self.root):
             self.assertEqual(en.data_directory(None), self.root / ".local/share" / en.PROJECT_SLUG)
+
+    def make_overlay_archive(self, tag="Release-1", dll_tag=b"overlaid"):
+        base = self.root / f"overlay-base-{tag}-{dll_tag.decode()}"
+        patched = self.root / f"overlay-patched-{tag}-{dll_tag.decode()}"
+        self.put(base / "version", f"200 {tag}\n".encode())
+        self.put(base / en.LIB / "sample.dll", b"original")
+        shutil.copytree(base, patched)
+        dll = bytearray(512)
+        struct.pack_into("<I", dll, 0x3c, 64)
+        struct.pack_into("<H", dll, 70, 1)
+        struct.pack_into("<H", dll, 84, 128)
+        struct.pack_into("<II", dll, 208, 4096, 20)
+        struct.pack_into("<8sIIII", dll, 216, b"section", 100, 4096, 100, 300)
+        dll[420:420 + len(dll_tag)] = dll_tag
+        self.put(patched / en.LIB / "sample.dll", bytes(dll))
+        manifest = {
+            "base": tag,
+            "patches": ["fix.patch"],
+            "dlls": {"sample.dll": {"sha256": en.runner.sha256(patched / en.LIB / "sample.dll"),
+                                    "replaces": en.runner.sha256(base / en.LIB / "sample.dll")}},
+        }
+        self.put(patched / "halation-runner.json", json.dumps(manifest).encode())
+        archive = self.root / f"overlay-{tag}-{dll_tag.decode()}.tar.gz"
+        pins_copy = self.root / f"pins-{tag}-{dll_tag.decode()}.json"
+        pins_copy.write_text(json.dumps({"ge_tag": tag, "ge_asset": f"{tag}-x86_64"}))
+        self.assertEqual(en.runner.package_overlay(SimpleNamespace(
+            pins=str(pins_copy), base=str(base), patched=str(patched), out=str(archive), source_meta=None)), 0)
+        return archive, en.runner.sha256(archive)
+
+    def test_setup_uses_pinned_overlay_without_build_tools_and_supports_build_from_source(self):
+        archive, digest = self.make_overlay_archive()
+        pe_id = en.runner.patch_identity(self.pins.read_bytes(), en.runner.mode_patches(en.runner.our_patches(), "pe"))
+        self.pins.write_text(json.dumps({
+            "ge_tag": "Release-1", "ge_asset": "Release-1-x86_64",
+            "overlay": {"url": "https://example.invalid/overlay.tar.gz", "sha256": digest, "pe_identity": pe_id},
+        }))
+        def stage(args):
+            if args[0] == "fetch-overlay":
+                dest = Path(args[args.index("--dest") + 1])
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(archive, dest / f"{digest}-overlay.tar.gz")
+                return 0
+            if args[0] == "apply-overlay":
+                return REAL_RUNNER(args)
+            return self.stage(args)
+        # Only umu-run exists; no compilers or -devel packages!
+        with patch.object(en.runner, "main", side_effect=stage), \
+                patch.object(en.shutil, "which", side_effect=lambda name: "/usr/bin/umu-run" if name == "umu-run" else None), \
+                patch.object(en.runner, "llvm_ar", return_value=None), \
+                patch.object(en.runner, "missing_packages", return_value=["x11", "wayland-client"]):
+            self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+            self.assertIn("fetch-overlay: complete", self.stdout.getvalue())
+            self.assertIn("overlay: complete", self.stdout.getvalue())
+            self.assertFalse((self.data / "runner-work").exists())
+            manifest = json.loads((self.data / "runners/patched/halation-runner.json").read_text())
+            self.assertEqual(manifest["source"], "overlay")
+            # Second run skips everything offline without needing build tools
+            self.forbid_work = True
+            self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+            self.assertIn("overlay: verified, skipped", self.stdout.getvalue())
+
+        # Switching to --build-from-source rebuilds locally and replaces the overlay runner cleanly
+        self.forbid_work = False
+        with patch.object(en.runner, "main", side_effect=stage):
+            self.assertEqual(en.setup_main([str(self.installer), "--data", str(self.data), "--build-from-source"]), 0,
+                             self.stderr.getvalue())
+        self.assertTrue((self.data / "runner-work/.patched").is_file())
+        self.assertNotIn("source", json.loads((self.data / "runners/patched/halation-runner.json").read_text()))
+
+        # Switching back to overlay replaces the source-built runner and removes runner-work
+        with patch.object(en.runner, "main", side_effect=stage):
+            self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        self.assertFalse((self.data / "runner-work").exists())
+        self.assertEqual(json.loads((self.data / "runners/patched/halation-runner.json").read_text())["source"], "overlay")
+
+        # Upgrading to a newer overlay when overlays/ directory already exists succeeds
+        archive2, digest2 = self.make_overlay_archive(dll_tag=b"overlaid2")
+        self.pins.write_text(json.dumps({
+            "ge_tag": "Release-1", "ge_asset": "Release-1-x86_64",
+            "overlay": {"url": "https://example.invalid/overlay2.tar.gz", "sha256": digest2, "pe_identity": pe_id},
+        }))
+        def stage2(args):
+            if args[0] == "fetch-overlay":
+                dest = Path(args[args.index("--dest") + 1])
+                shutil.copyfile(archive2, dest / f"{digest2}-overlay.tar.gz")
+                return 0
+            if args[0] == "apply-overlay":
+                return REAL_RUNNER(args)
+            return self.stage(args)
+        with patch.object(en.runner, "main", side_effect=stage2):
+            self.assertEqual(self.setup(), 0, self.stderr.getvalue())
+        self.assertEqual(json.loads((self.data / "runners/patched/halation-runner.json").read_text())["overlay_sha256"], digest2)
+
+    def test_setup_refuses_stale_pinned_overlay_when_local_patches_changed(self):
+        _, digest = self.make_overlay_archive()
+        pe_id = en.runner.patch_identity(self.pins.read_bytes(), en.runner.mode_patches(en.runner.our_patches(), "pe"))
+        self.pins.write_text(json.dumps({
+            "ge_tag": "Release-1", "ge_asset": "Release-1-x86_64",
+            "overlay": {"url": "https://example.invalid/overlay.tar.gz", "sha256": digest, "pe_identity": pe_id},
+        }))
+        self.patch_file.write_bytes(b"locally edited patch")
+        self.forbid_work = True
+        self.assertEqual(self.setup(), 2)
+        self.assertIn("--build-from-source", self.stderr.getvalue())

@@ -62,7 +62,6 @@ UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError)  # what 
 INSTALLER_RETRIES = 1
 WINDOWS_TIMEOUT = 900
 INSTALLER_TIMEOUT = 1800
-SERVER_TIMEOUT = 300
 AUTH = re.compile(r"licen[cs]|activat|sign[-_ ]?in|log[-_ ]?in|product[-_ ]?key", re.I)
 REGISTRY_PREFIXES = ("hkcu\\software\\wine\\", "hkcu\\software\\microsoft\\avalon.graphics")
 NETFX48_BUILTINS = ("uiautomationcore", "dxva2", "evr")
@@ -505,19 +504,18 @@ def prerequisites(items, cache):
 
 
 def windows(runner_dir, prefix, relative, action, record=None, fill=False):
-    """Guard a batch, bound every command, and wait for its server once."""
+    """Guard a batch and run each bounded Windows step through umu-run (waitforexitandrun)."""
+    if not px.shutil.which("umu-run"):
+        die("umu-run not found on PATH")
     env = px.environment(runner_dir, prefix)
     log = prefix / ".setup.log"
     if log.is_symlink():
         die("unsafe setup log")
-    def wait(env):
-        runner.run([str(runner_dir / "files/bin/wineserver"), "-w"], env=env, log=log, timeout=SERVER_TIMEOUT)
     def step(args, check=True, timeout=WINDOWS_TIMEOUT, missing_ok=False, quiet=False):
-        command = [str(runner_dir / "files/bin/wine")] + args
-        if quiet:  # no display, so no window; ended before the next step, which may need one
+        command = ["umu-run"] + args
+        if quiet:  # no display, so no window; umu-run (waitforexitandrun) finishes before the next step
             hidden = {key: value for key, value in env.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
-            runner.run(command, env=hidden, log=log, timeout=timeout)
-            return wait(hidden)
+            return runner.run(command, env=hidden, log=log, timeout=timeout)
         if missing_ok:
             # Pin C locale so Wine's reg.exe diagnostics match the English messages below on any desktop locale.
             reg_env = {**env, "LC_ALL": "C", "LANG": "C"}
@@ -539,23 +537,7 @@ def windows(runner_dir, prefix, relative, action, record=None, fill=False):
                 die(f"registry delete failed ({result.returncode}); see {log}")
             return 0
         return runner.run(command, env=env, log=log, check=check, timeout=timeout)
-    def execute():
-        failed = None
-        try:
-            return action(step)
-        except BaseException as exc:
-            failed = exc
-            raise
-        finally:
-            skip_wait = isinstance(failed, (KeyboardInterrupt, subprocess.TimeoutExpired)) \
-                or (isinstance(failed, SystemExit) and "timed out" in str(failed.code))
-            if not skip_wait:
-                try:
-                    wait(env)
-                except BaseException:
-                    if failed is None:
-                        raise
-    return guarded(prefix, relative, execute, record=record, fill=fill)
+    return guarded(prefix, relative, lambda: action(step), record=record, fill=fill)
 
 
 def protected_install(prefix):

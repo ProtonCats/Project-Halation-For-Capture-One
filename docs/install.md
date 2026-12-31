@@ -10,6 +10,8 @@ Every step from a fresh Linux desktop to Capture One in your app menu. Used to b
 
 ## 2. Install the build tools
 
+Setup runs Windows steps inside `umu-run` (Steam Linux Runtime 3.0 / sniper), so host 32-bit Wine libraries are no longer required for setup. When a prebuilt overlay is pinned for the current release, `./setup` only needs `umu-run` and `python3` (plus `git` to clone the repo). Until an overlay is pinned—or when you pass `./setup --build-from-source`—setup compiles the Wine patches locally and needs the build tools below.
+
 Open a terminal and run the command for your distribution.
 
 **Fedora and Nobara:**
@@ -18,8 +20,7 @@ Open a terminal and run the command for your distribution.
 sudo dnf install git-core curl autoconf perl-interpreter bison flex make gcc clang lld llvm binutils patch \
   pkgconf-pkg-config python3 libX11-devel libXi-devel libXext-devel libXrandr-devel libXrender-devel \
   libXfixes-devel libXcursor-devel libXcomposite-devel libXinerama-devel vulkan-loader-devel wayland-devel \
-  libxkbcommon-devel ocl-icd-devel freetype-devel fontconfig-devel dbus-devel libglvnd-devel glibc-devel \
-  glibc.i686 libX11.i686 libXext.i686 freetype.i686 vulkan-loader.i686
+  libxkbcommon-devel ocl-icd-devel freetype-devel fontconfig-devel dbus-devel libglvnd-devel glibc-devel
 ```
 
 Nobara already includes `umu-launcher`. On Fedora, install the `.rpm` for your release from the [umu-launcher releases](https://github.com/Open-Wine-Components/umu-launcher/releases).
@@ -53,8 +54,7 @@ sudo pacman -S --needed git curl autoconf perl bison flex make gcc clang lld llv
 sudo zypper install git-core curl autoconf perl bison flex make gcc clang lld llvm binutils patch pkg-config python3 \
   libX11-devel libXi-devel libXext-devel libXrandr-devel libXrender-devel libXfixes-devel libXcursor-devel \
   libXcomposite-devel libXinerama-devel vulkan-devel wayland-devel libxkbcommon-devel libxkbregistry-devel \
-  ocl-icd-devel freetype2-devel fontconfig-devel dbus-1-devel libglvnd-devel glibc-devel \
-  glibc-32bit libgcc_s1-32bit libgnutls30-32bit libX11-6-32bit libXext6-32bit libfreetype6-32bit libvulkan1-32bit
+  ocl-icd-devel freetype2-devel fontconfig-devel dbus-1-devel libglvnd-devel glibc-devel
 ```
 
 openSUSE does not package `umu-launcher`. Install the `zipapp` file from its [releases page](https://github.com/Open-Wine-Components/umu-launcher/releases):
